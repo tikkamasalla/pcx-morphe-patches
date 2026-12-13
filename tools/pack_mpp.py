@@ -6,7 +6,7 @@ import zipfile
 
 CRLF = chr(13) + chr(10)
 out_path = sys.argv[1]
-version = sys.argv[2] if len(sys.argv) > 2 else "1.0.1"
+version = sys.argv[2] if len(sys.argv) > 2 else "1.0.2"
 res = "patches/src/main/resources"
 desc = "Hide sponsored listings, remove barcode scanning from search, hide home promos, dark mode, outside reviews, zero sugar tag and more for PC Express."
 

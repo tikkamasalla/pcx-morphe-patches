@@ -3,6 +3,7 @@ package app.pcx.patches
 import app.morphe.patcher.Fingerprint
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 
 /** PcxColorV2(PcxColorV2Data): the constructor that assigns every colour of the PC Express theme. */
 internal object PcxColorV2ConstructorFingerprint : Fingerprint(
@@ -77,3 +78,30 @@ internal object StickyHeaderDrawFingerprint : Fingerprint(
     definingClass = "Lbg/e;",
     name = "onDrawOver",
 )
+
+/**
+ * Cn.f.invoke, the case that builds the search RESULTS bar: Row { Surface(Modifier.weight(1f).background(white), content = { back, query, barcode }); cart button }.
+ * The Surface call is f0.h3.a(Modifier, Shape, long, long, float, float, BorderStroke, content, Composer, int flags, int mask) and passes the mask 126
+ * (shape, colour, content colour, both elevations and the border all defaulted); it follows Modifier.background (androidx.compose.foundation.a.b).
+ */
+internal object SearchResultsFieldFingerprint : Fingerprint(
+    definingClass = "LCn/f;", name = "invoke",
+    custom = { m: Method, _: ClassDef -> SearchResultsField.find(m) != null },
+)
+
+internal object SearchResultsField {
+    /** Index of the f0.h3.a Surface call (an invoke-static/range) of the results bar, or null. */
+    fun find(m: Method): Int? {
+        val ins = m.instructionList()
+        for (i in ins.indices) {
+            val r = ins[i].methodRef() ?: continue
+            if (ins[i].opcode != com.android.tools.smali.dexlib2.Opcode.INVOKE_STATIC_RANGE) continue
+            if (r.definingClass != "Lf0/h3;" || r.name != "a" || r.parameterTypes.size != 11) continue
+            val before = ins.subList(maxOf(0, i - 24), i)
+            val mask = before.any { (it as? NarrowLiteralInstruction)?.narrowLiteral == 126 }
+            val background = before.any { it.methodRef()?.let { b -> b.definingClass == "Landroidx/compose/foundation/a;" && b.name == "b" } == true }
+            if (mask && background) return i
+        }
+        return null
+    }
+}

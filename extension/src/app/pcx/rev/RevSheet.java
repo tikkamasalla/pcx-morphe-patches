@@ -47,8 +47,6 @@ final class RevSheet {
     private final RevResult r;
     private final double hAvg;
     private final int hCount;
-    /** Ratings the product page counts that the star bars cannot show: PC Express's own ratings (only their average and count are known). */
-    private final int pcExtra;
     private final RevViews.Theme t;
     private final Dialog dialog;
     private final FrameLayout host;
@@ -99,11 +97,9 @@ final class RevSheet {
     private RevSheet(Activity act, RevResult r, double avg, int count) {
         this.act = act;
         this.r = r;
-        // header, bars and review list all describe the same ratings: the outside ones. PC's own ratings are in the product page's number only
-        // (no star breakdown is known for them), so they are named in a note instead of being counted in a header the bars do not add up to.
-        hAvg = r.count > 0 ? r.avg : avg;
-        hCount = r.count > 0 ? r.count : count;
-        pcExtra = r.count > 0 ? Math.max(0, count - r.count) : 0;
+        // the header shows the same combined rating and count as the product page row (the bars and the list below hold the outside ratings)
+        hAvg = avg;
+        hCount = count;
         this.t = RevViews.theme(act);
         final RevSheet self = this;
         dialog = new Dialog(act, android.R.style.Theme_Translucent_NoTitleBar) {
@@ -321,11 +317,6 @@ final class RevSheet {
             hist.addView(row, new LinearLayout.LayoutParams(match, wrap));
         }
         content.addView(hist, lp(match, wrap, 0, 18, 0, 0));
-        if (pcExtra > 0) {
-            TextView note = text("The product page count of " + (hCount + pcExtra) + " also includes " + pcExtra + (pcExtra == 1 ? " rating" : " ratings")
-                + " from PC Express that " + (pcExtra == 1 ? "has" : "have") + " no star breakdown.", 12, t.sec, false);
-            content.addView(note, lp(match, wrap, 0, 8, 0, 0));
-        }
 
         // filter chips
         HorizontalScrollView hs = new HorizontalScrollView(act);

@@ -62,6 +62,26 @@ public final class PcxDark {
         return ((long) a << 56) | ((long) (r * 30 / 255) << 48) | ((long) (g * 30 / 255) << 40) | ((long) (b * 30 / 255) << 32);
     }
 
+    /** The search results bar's field (a Surface around the query): at night the first argument, else the second. */
+    public static Object nightOr(Object nightValue, Object dayValue) {
+        return night() ? nightValue : dayValue;
+    }
+
+    /** Fill of that field: #242424 at night (a Compose colour long), else the app's own colour. */
+    public static long fieldFill(long c) {
+        return night() ? 0xFF24242400000000L : c;
+    }
+
+    /** Border colour of that field (used at night only): #3A3A3A. */
+    public static long fieldBorder() {
+        return 0xFF3A3A3A00000000L;
+    }
+
+    /** Surface default mask: at night the shape (2), colour (4) and border (64) are given, not defaulted. */
+    public static int fieldMask(int mask) {
+        return night() ? mask & ~(2 | 4 | 64) : mask;
+    }
+
     /** A light fill of unknown shape (the view pass passes plain colours). */
     public static long bg(long c) {
         return bg(c, null);

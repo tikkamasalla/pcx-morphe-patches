@@ -179,6 +179,14 @@ private val darkThemesPatch = resourcePatch(description = "android:forceDarkAllo
             }
         }
 
+        // Search field (the toolbar of the search start and results screens): a hard white box that force dark turns into the bar's own colour, so at
+        // night the field cannot be seen. Night copy: a filled rounded pill (#242424) with a 1 dp border (#3A3A3A); the 44 dp touch target is unchanged.
+        if (!res.resolve("drawable-xxhdpi/background_search.xml").isFile) throw PatchException("background_search.xml not found")
+        nightFile("drawable-night/background_search.xml").writeText(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<shape xmlns:android=\"http://schemas.android.com/apk/res/android\" android:shape=\"rectangle\">\n" +
+                "    <solid android:color=\"#ff242424\" />\n    <stroke android:width=\"1dp\" android:color=\"#ff3a3a3a\" />\n    <corners android:radius=\"22dp\" />\n</shape>\n",
+        )
+
         // Readability: the app's muted grey (#8a8a8a: inactive tabs, secondary captions, Sign Out) is too dim on dark surfaces.
         val mutedGreys = ArrayList<Pair<String, String>>()
         document("res/values/colors.xml").use { doc ->
@@ -311,6 +319,41 @@ val darkModePatch = bytecodePatch(
 
         // 2. Modifier.background(color, shape): light backgrounds (hard-coded white in the app's own Compose screens) become dark.
         ComposeBackgroundFingerprint.method.addInstructions(0, "invoke-static {p1, p2, p3}, Lapp/pcx/ext/PcxDark;->bg(JLjava/lang/Object;)J\nmove-result-wide p1")
+
+        // 2b. The search RESULTS bar: a Surface (Modifier.background(white)) that step 2 turns into the bar's own colour, so the field cannot be seen.
+        //     At night the Surface gets the CircleShape, the fill #242424 and a 1 dp border #3A3A3A (the optional arguments are taken off the default
+        //     mask: shape 2, colour 4, border 64). The registers of the call's argument block are free to change; v1, v6, v7, v8, v9 are dead there; a plain invoke-static can only name v0..v15, hence the copies to v9.
+        val field = SearchResultsFieldFingerprint.method
+        val fieldCall = SearchResultsField.find(field) ?: throw PatchException("search results bar Surface call not found")
+        val fieldArgs = (field.instructionList()[fieldCall] as RegisterRangeInstruction).startRegister
+        if (fieldArgs != 11) throw PatchException("search results bar Surface call: arguments start at v$fieldArgs, expected v11")
+        val shapeReg = fieldArgs + 1
+        val colorReg = fieldArgs + 2
+        val borderReg = fieldArgs + 8
+        val maskReg = fieldArgs + 12
+        field.addInstructionsAtLabel(
+            fieldCall,
+            """
+                sget-object v1, LT/f;->a:LT/e;
+                invoke-static {v1, v$shapeReg}, Lapp/pcx/ext/PcxDark;->nightOr(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+                move-result-object v$shapeReg
+                check-cast v$shapeReg, LB0/Q;
+                invoke-static {v$colorReg, v${colorReg + 1}}, Lapp/pcx/ext/PcxDark;->fieldFill(J)J
+                move-result-wide v$colorReg
+                invoke-static {}, Lapp/pcx/ext/PcxDark;->fieldBorder()J
+                move-result-wide v6
+                const/high16 v8, 0x3f800000
+                invoke-static {v6, v7, v8}, Lb/a;->a(JF)LF/z;
+                move-result-object v1
+                move-object/from16 v9, v$borderReg
+                invoke-static {v1, v9}, Lapp/pcx/ext/PcxDark;->nightOr(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+                move-result-object v$borderReg
+                check-cast v$borderReg, LF/z;
+                move/from16 v9, v$maskReg
+                invoke-static {v9}, Lapp/pcx/ext/PcxDark;->fieldMask(I)I
+                move-result v$maskReg
+            """.trimIndent(),
+        )
 
         // 3. Compose text paint colour: dark text becomes light.
         ComposeTextPaintColorFingerprint.method.addInstructions(0, "invoke-static {p1, p2}, Lapp/pcx/ext/PcxDark;->fg(J)J\nmove-result-wide p1")

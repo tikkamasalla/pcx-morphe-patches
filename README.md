@@ -14,7 +14,7 @@ Only this version is supported. The patches find their targets by shape in the a
 
 On by default:
 
-- Dark mode: a dark theme that follows the system dark setting, for the older view screens and the Compose screens (search results, cart, Home sections, product pages).
+- Dark mode: a dark theme that follows the system dark setting, for the older view screens and the Compose screens (search results, cart, Home sections, product pages), with a visible search field.
 - Dark product photos: in dark mode, product photos lose their white background and sit on the dark tile; other photos are dimmed on a rounded card. Also a deeper brand red for white-on-red buttons.
 - Disable trackers: stops AppsFlyer, Medallia, the Facebook SDK, Firebase Analytics, Firebase Performance and Google Mobile Ads from starting.
 - Hide home promos: Home keeps the Pickup/Delivery header, My Shop and your account blocks (order status, points, time slot, alerts, lists); ad slots are removed.
@@ -29,6 +29,40 @@ On by default:
 Off by default:
 
 - Log SDUI components: a debug patch that logs every parsed server-driven component to logcat with the tag PCXSDUI.
+
+## Screenshots
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/screenshots/product-page-rating-dark.jpg" alt="Product page with a rating row, dark mode"></td>
+<td width="33%" valign="top"><img src="docs/screenshots/review-sheet-dark.jpg" alt="Review sheet, dark mode"></td>
+<td width="33%" valign="top"><img src="docs/screenshots/mod-settings-dark.jpg" alt="Mod settings, dark mode"></td>
+</tr>
+<tr>
+<td valign="top">Product page with the outside rating row, dark mode.</td>
+<td valign="top">Review sheet with the histogram, star filter and review texts.</td>
+<td valign="top">Mod settings, a switch for each feature.</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/product-page-dark-light.jpg" alt="Product page in dark and light mode"></td>
+<td width="50%" valign="top"><img src="docs/screenshots/search-no-sponsored.jpg" alt="Search results, stock app and patched app"></td>
+</tr>
+<tr>
+<td valign="top">Product page in dark mode (left) and light mode (right).</td>
+<td valign="top">Search results of the stock app with sponsored items (left) and with the patches (right).</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/eggs-dark-light.jpg" alt="Egg search in dark and light mode"></td>
+<td width="50%" valign="top"><img src="docs/screenshots/search-field-dark-light.jpg" alt="Search field in dark and light mode"></td>
+</tr>
+<tr>
+<td valign="top">Egg search in dark mode (top row) and light mode (bottom row), product photos without a white box.</td>
+<td valign="top">The search field on the search page (top) and the results page (bottom), dark mode (left) and light mode (right).</td>
+</tr>
+</table>
 
 ## Add the source in Morphe Manager
 
@@ -55,6 +89,7 @@ The patches are plain Kotlin classes compiled against the patcher classes inside
 
 ## Changes
 
+- 1.0.2: the search field is a visible rounded field with a border in dark mode, on the search page and on the results page; the review sheet header shows the same rating and count as the product page row, and the note about ratings without a star breakdown is gone.
 - 1.0.1: the star index matcher takes index entries whose words are all in the product title (PC titles are longer than the community site's), so more products get a rating; entries of the same product are merged; the Dark mode patch needs no `javax.imageio` any more, so patching works inside Morphe Manager; review files that are still being extended are fetched again after an hour.
 - 1.0.0: first release.
 
