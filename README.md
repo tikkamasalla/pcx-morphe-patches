@@ -35,17 +35,19 @@ Off by default:
 1. Open Morphe Manager and tap **Sources** in the bottom bar.
 2. Tap **+** and choose the **Remote** tab.
 3. Paste `github.com/tikkamasalla/pcx-morphe-patches` and tap **Add**.
-4. The source appears with its patches. Choose PC Express 26.9.11 and patch it. The Manager needs the app as split APKs or an APKM bundle.
+4. The source appears as "PC Express patches" with 12 patches (the 11 above and the debug one under Expert) and PC Express 26.9.11 (580) on the Apps screen.
 
 Manager reads `patches-bundle.json` from this repository and downloads the bundle from the release it points to. The direct link `https://raw.githubusercontent.com/tikkamasalla/pcx-morphe-patches/main/patches-bundle.json` also works as a source URL.
 
+Known limit: patching on the phone itself does not work yet. The Dark mode patch recolours a PNG with `javax.imageio`, which the Java runtime inside Morphe Manager does not have, so Manager stops with `NoClassDefFoundError: javax/imageio/ImageIO` after about 15 seconds. Patch with the Morphe desktop CLI (`morphe-desktop` jar, 2.3.0) instead, on a PC or a build server, and install the result.
+
 ## Reviews data
 
-The Outside reviews patch shows ratings and review texts from the public mirror at [tikkamasalla/ca-grocery-reviews](https://github.com/tikkamasalla/ca-grocery-reviews). A star index built from that mirror is bundled in the patch, so most tile ratings need no request. The review texts are fetched from the mirror when the sheet is opened and cached on the phone for 14 days. Costco and Walmart ratings are looked up from their public pages.
+The Outside reviews patch shows ratings and review texts from the public mirror at [tikkamasalla/ca-grocery-reviews](https://github.com/tikkamasalla/ca-grocery-reviews). A star index built from that mirror is bundled in the patch, so most tile ratings need no request. The review texts are fetched from the mirror when the sheet is opened and cached on the phone for 14 days. Ratings from other stores are looked up from their public pages by product text.
 
 ## Building
 
-The patches are plain Kotlin classes compiled against the patcher classes inside the Morphe CLI jar, then packed as an `.mpp`. Set the path to the CLI jar in `patches/build.gradle.kts` and run `./gradlew jar`; the bundle is written to `patches/build/libs/`. The extension dex files in `patches/src/main/resources/extensions` are built from `extension/src` with `extension/build-ext.ps1` (edit the toolchain paths at the top). The prebuilt `.mpp` is attached to the release.
+The patches are plain Kotlin classes compiled against the patcher classes inside the Morphe CLI jar, then packed as an `.mpp`. Set the path to the CLI jar in `patches/build.gradle.kts` and run `./gradlew jar`; the bundle is written to `patches/build/libs/`. The extension dex files in `patches/src/main/resources/extensions` are built from `extension/src` with `extension/build-ext.ps1` (edit the toolchain paths at the top). The release `.mpp` is that jar plus a `classes.dex` made from its classes with `d8` (Morphe Manager refuses a bundle without a dex entry).
 
 ## License
 
