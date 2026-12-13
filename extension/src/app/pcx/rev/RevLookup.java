@@ -68,7 +68,7 @@ final class RevLookup {
         if (h == null) return c;
         RevResult.Src s = new RevResult.Src();
         s.id = 'a';
-        s.key = h.slug;
+        s.key = RevIndex.keyOf(h);
         s.avg = h.avg;
         s.count = h.count;
         RevResult r = new RevResult();
@@ -167,7 +167,7 @@ final class RevLookup {
         final int origin = RevNet.PAGE;
         ArrayList<Future<?>> fs = new ArrayList<>();
         for (final RevResult.Src s : r.srcs) {
-            if (s.detail) continue;
+            if (s.detail && !s.stale()) continue;
             final RevSource src = RevSource.byId(s.id);
             if (src == null) continue;
             fs.add(POOL.submit(new Callable<Object>() {
@@ -186,7 +186,7 @@ final class RevLookup {
                 f.cancel(true);
             }
         }
-        for (RevResult.Src s : r.srcs) if (!s.detail) s.failedAt = System.currentTimeMillis();
+        for (RevResult.Src s : r.srcs) if (!s.detail || s.stale()) s.failedAt = System.currentTimeMillis();
         r.merge();
     }
 }

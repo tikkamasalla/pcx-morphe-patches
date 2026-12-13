@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.json.JSONObject;
 
 /**
- * On-device cache in the app's private files dir (pcxrev7/): one JSON file per PC product code for the merged outside lookup (including "no match"),
+ * On-device cache in the app's private files dir (pcxrev10/): one JSON file per PC product code for the merged outside lookup (including "no match"),
  * and zero.tsv with the product codes known to be Zero Sugar / Diet. Entries live 14 days. Nothing here ever leaves the device.
  */
 final class RevStore {
@@ -49,11 +49,11 @@ final class RevStore {
     private static File dir() {
         Context c = ctx();
         if (c == null) return null;
-        // pcxrev7: results kept by earlier matching rules (pcxrev .. pcxrev6) are dropped, so the current rules look every product up again;
+        // pcxrev10: results kept by earlier versions (pcxrev .. pcxrev9; pcxrev7 holds review files cut at 10 reviews, pcxrev8 was matched by the older index rule, pcxrev9 was also the name of a test build's cache) are dropped, so every product is looked up again;
         // the brand listings and the Google wall file of the old ChickAdvisor lookup go with them
         if (!oldGone) {
             oldGone = true;
-            for (String o : new String[] {"pcxrev", "pcxrev2", "pcxrev3", "pcxrev4", "pcxrev5", "pcxrev6"}) {
+            for (String o : new String[] {"pcxrev", "pcxrev2", "pcxrev3", "pcxrev4", "pcxrev5", "pcxrev6", "pcxrev7", "pcxrev8", "pcxrev9"}) {
                 File old = new File(c.getFilesDir(), o);
                 File[] fs = old.listFiles();
                 if (fs != null) for (File f : fs) f.delete();
@@ -62,7 +62,7 @@ final class RevStore {
             File[] top = c.getFilesDir().listFiles();
             if (top != null) for (File f : top) if (f.getName().startsWith("pcxrev-brand-") || f.getName().equals("pcxrev-wall-cse.txt")) f.delete();
         }
-        File d = new File(c.getFilesDir(), "pcxrev7");
+        File d = new File(c.getFilesDir(), "pcxrev10");
         if (!d.isDirectory() && !d.mkdirs()) return null;
         return d;
     }

@@ -32,8 +32,22 @@ final class RevResult {
         boolean detail;
         /** When the last detail fetch failed (not saved). */
         long failedAt;
+        /** When the detail (review file) was fetched; a GitHub review file ('a') older than DETAIL_TTL is fetched again when the sheet opens. */
+        long detailTs;
+
+        /** A GitHub review file is fetched again when it is older than DETAIL_TTL, or older than REFETCH_MS and holds fewer reviews than the count (the crawl is still adding to it). */
+        boolean stale() {
+            if (!detail || id != 'a') return false;
+            long age = System.currentTimeMillis() - detailTs;
+            return age > DETAIL_TTL || (reviews.size() < count && age > REFETCH_MS);
+        }
         final ArrayList<Review> reviews = new ArrayList<>();
     }
+
+    /** Cache life of a review file from GitHub (the crawl pushes bigger files over time). */
+    static final long DETAIL_TTL = 2L * 24 * 3600 * 1000;
+    /** A file with fewer reviews than its count is fetched again after this long. */
+    static final long REFETCH_MS = 3600L * 1000;
 
     boolean none;
     long ts;
@@ -68,7 +82,7 @@ final class RevResult {
     /** True when some source still has to fetch its histogram and reviews (done when the sheet opens). A source whose fetch just failed is not waited for (the sheet shows what it has; the next open tries again). */
     boolean needsDetail() {
         long now = System.currentTimeMillis();
-        for (Src s : srcs) if (!s.detail && now - s.failedAt > 60000) return true;
+        for (Src s : srcs) if ((!s.detail || s.stale()) && now - s.failedAt > 60000) return true;
         return false;
     }
 
@@ -130,7 +144,7 @@ final class RevResult {
         o.put("v", 3).put("ts", ts).put("tr", tried).put("code", code).put("none", none).put("pv", pv).put("miss", miss);
         JSONArray sa = new JSONArray();
         for (Src s : srcs) {
-            JSONObject j = new JSONObject().put("id", String.valueOf(s.id)).put("k", s.key).put("a", s.avg).put("n", s.count).put("d", s.detail);
+            JSONObject j = new JSONObject().put("id", String.valueOf(s.id)).put("k", s.key).put("a", s.avg).put("n", s.count).put("d", s.detail).put("dt", s.detailTs);
             JSONArray h = new JSONArray();
             for (int i = 1; i <= 5; i++) h.put(s.hist[i]);
             j.put("h", h);
@@ -162,6 +176,7 @@ final class RevResult {
             s.avg = j.optDouble("a");
             s.count = j.optInt("n");
             s.detail = j.optBoolean("d");
+            s.detailTs = j.optLong("dt", 0);
             JSONArray h = j.optJSONArray("h");
             for (int i = 1; i <= 5 && h != null; i++) s.hist[i] = h.optInt(i - 1);
             JSONArray rv = j.optJSONArray("rv");

@@ -213,7 +213,7 @@ final class RevNet {
             java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(16 * 1024);
             byte[] buf = new byte[16384];
             int n;
-            while ((n = in.read(buf)) > 0 && bo.size() < 1024 * 1024) bo.write(buf, 0, n);
+            while ((n = in.read(buf)) > 0 && bo.size() < 8 * 1024 * 1024) bo.write(buf, 0, n);
             logGet(g, url, bo.size() + " bytes", t0);
             return bo.toByteArray();
         } finally {

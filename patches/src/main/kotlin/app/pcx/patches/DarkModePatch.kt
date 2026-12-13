@@ -203,18 +203,17 @@ private val darkThemesPatch = resourcePatch(description = "android:forceDarkAllo
         }
         // The "We're preparing your order" card shows basket.png (painterResource: a bitmap), black on the dark card and untouched by force dark:
         // a light copy of each density in drawable-night-<density>.
+        // (The recolour was made once, offline, and ships as pcxres/basket-night-<density>.png in the bundle: the patch itself needs no javax.imageio,
+        // which Morphe Manager's Java runtime does not have.)
         var baskets = 0
         for (dir in res.listFiles()!!.filter { it.isDirectory && it.name.startsWith("drawable-") && !it.name.contains("night") }) {
-            val png = dir.resolve("basket.png")
-            if (!png.isFile) continue
-            val img = javax.imageio.ImageIO.read(png)
-            for (y in 0 until img.height) for (x in 0 until img.width) {
-                val argb = img.getRGB(x, y)
-                img.setRGB(x, y, (argb and 0xFF000000.toInt()) or 0xE6E6E6)
-            }
+            if (!dir.resolve("basket.png").isFile) continue
+            val density = dir.name.removePrefix("drawable-").removeSuffix("-v4")
+            val bytes = (DarkModePatchResources.night("basket-night-$density.png") ?: DarkModePatchResources.night("basket-night-hdpi.png"))
+                ?: throw PatchException("basket night PNG missing from the bundle")
             val out = res.resolve("drawable-night-" + dir.name.removePrefix("drawable-") + "/basket.png")
             out.parentFile.mkdirs()
-            javax.imageio.ImageIO.write(img, "png", out)
+            out.writeBytes(bytes)
             baskets++
         }
         if (baskets == 0) throw PatchException("basket.png not found")
@@ -381,4 +380,9 @@ val darkModePatch = bytecodePatch(
         }
         if (getters != PCX_GETTER_COLORS.size) throw PatchException("bm.a getters: patched $getters of ${PCX_GETTER_COLORS.size}")
     }
+}
+
+/** Pre-made files that ship inside the patch bundle (pcxres/). */
+private object DarkModePatchResources {
+    fun night(name: String): ByteArray? = DarkModePatchResources::class.java.getResourceAsStream("/pcxres/$name")?.use { it.readBytes() }
 }

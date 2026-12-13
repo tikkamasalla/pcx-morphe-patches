@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "app.pcx"
-version = "1.0.0"
+version = "1.0.1"
 
 repositories {
     mavenCentral()
@@ -11,7 +11,8 @@ repositories {
 
 dependencies {
     // patcher API + dexlib2 + kotlin runtime, as used by the CLI that will load the .mpp
-    compileOnly(files("E:/morphe-work/tools/morphe-cli/morphe-desktop-2.3.0.jar"))
+    // path of the Morphe CLI jar: -PmorpheCli=/path/to/morphe-desktop-2.3.0.jar (default: next to the repository)
+    compileOnly(files(providers.gradleProperty("morpheCli").orElse("../morphe-desktop-2.3.0.jar")))
 }
 
 kotlin {

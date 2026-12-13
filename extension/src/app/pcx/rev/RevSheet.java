@@ -12,9 +12,6 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.text.TextUtils;
-import android.transition.AutoTransition;
-import android.transition.TransitionManager;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
@@ -33,11 +30,12 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.ArrayList;
 import java.util.Locale;
 
 /**
  * The reviews bottom sheet: rounded top corners, drag handle, drag-down (or scrim tap / back) to dismiss with a smooth slide, header with
- * the big average, star histogram whose rows filter the list, filter chips and review cards with "More". No source is named anywhere: one merged
+ * the big average, star histogram whose rows filter the list, filter chips and review cards with their full text. The cards are added in batches as the list is scrolled towards its end (no button). No source is named anywhere: one merged
  * histogram and one review list. The header shows the numbers of the row that opened it; sources that only brought average and count load their
  * histogram and reviews when the sheet opens.
  * Built from plain Android views, in the app's night or light colours.
@@ -62,6 +60,10 @@ final class RevSheet {
     private final TextView[] chips = new TextView[6];
     private final LinearLayout[] rows = new LinearLayout[6];
     private int selected;
+    /** Reviews of the selected filter, and how many of them have a card so far (cards are added BATCH at a time near the end of the list). */
+    private final ArrayList<RevResult.Review> list = new ArrayList<>();
+    private int added;
+    private static final int BATCH = 20;
     private float progress;
     private ValueAnimator anim;
     private boolean closing;
@@ -139,8 +141,11 @@ final class RevSheet {
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.setFillViewport(false);
+        scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> more());
         content = new LinearLayout(act);
         content.setOrientation(LinearLayout.VERTICAL);
+        // after every layout of the list (new cards measured, sheet resized): look again whether the end is near, so a list too short to scroll fills up too
+        content.addOnLayoutChangeListener((v, l, tp, rt, b, ol, ot, or, ob) -> scroll.post(this::more));
         scroll.addView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         col.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sheet.scroll = scroll;
@@ -344,12 +349,6 @@ final class RevSheet {
 
         content.addView(cards, lp(match, wrap, 0, 14, 0, 0));
         renderCards();
-
-        // footer
-        int shown = r.reviews.size();
-        TextView foot = text(shown < r.count ? "Showing " + shown + " of " + RevViews.count(r.count) + "." : "All reviews shown.", 12, t.sec, false);
-        foot.setGravity(Gravity.CENTER);
-        content.addView(foot, lp(match, wrap, 0, 8, 0, 0));
     }
 
     /** Sources that only brought average and count get their per-star counts and review texts now (in parallel); the sheet is rebuilt when they arrive. */
@@ -418,19 +417,30 @@ final class RevSheet {
 
     private void renderCards() {
         cards.removeAllViews();
-        int n = 0;
-        for (RevResult.Review x : r.reviews) {
-            if (selected != 0 && x.stars != selected) continue;
-            cards.addView(card(x), lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
-            n++;
-        }
-        if (n == 0) {
-            TextView e = text("None of the " + r.reviews.size() + " reviews shown are " + selected + "★ ("
-                + r.hist[selected] + " in all).", 14, t.sec, false);
+        list.clear();
+        added = 0;
+        for (RevResult.Review x : r.reviews) if (selected == 0 || x.stars == selected) list.add(x);
+        if (list.isEmpty()) {
+            TextView e = text("No " + selected + "★ reviews to show.", 14, t.sec, false);
             e.setPadding(dp(4), dp(12), dp(4), dp(12));
             e.setLineSpacing(0, 1.15f);
             cards.addView(e);
+            return;
         }
+        addBatch();
+    }
+
+    private void addBatch() {
+        int end = Math.min(list.size(), added + BATCH);
+        for (; added < end; added++) cards.addView(card(list.get(added)), lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
+    }
+
+    /** Adds the next batch of cards when the end of what is shown is less than one and a half screens away (also when the list is too short to scroll at all). */
+    private void more() {
+        if (added >= list.size() || closing || scroll.getChildCount() == 0) return;
+        int left = scroll.getChildAt(0).getHeight() - (scroll.getScrollY() + scroll.getHeight());
+        if (left > scroll.getHeight() * 3 / 2) return;
+        addBatch();
     }
 
     private View card(RevResult.Review x) {
@@ -453,42 +463,9 @@ final class RevSheet {
             c.addView(ti, lp(match, wrap, 0, 10, 0, 0));
         }
         if (!x.text.isEmpty()) {
-            final TextView body = text(x.text, 14, t.text, false);
+            TextView body = text(x.text, 14, t.text, false);
             body.setLineSpacing(0, 1.18f);
-            body.setMaxLines(4);
-            body.setEllipsize(TextUtils.TruncateAt.END);
             c.addView(body, lp(match, wrap, 0, x.title.isEmpty() ? 10 : 6, 0, 0));
-            final TextView more = text("More", 13, t.link, true);
-            more.setPadding(0, dp(8), dp(16), dp(2));
-            more.setVisibility(View.GONE);
-            c.addView(more, new LinearLayout.LayoutParams(wrap, wrap));
-            body.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-                @Override public void onLayoutChange(View v, int l, int tp, int rt, int b, int ol, int ot, int or, int ob) {
-                    if (rt - l <= 0 || body.getLayout() == null) return;
-                    // stays registered: the first layout can run before the final width is known, so the check is repeated on every layout
-                    int w = rt - l - body.getPaddingLeft() - body.getPaddingRight();
-                    boolean show = body.getMaxLines() > 4;
-                    if (!show && w > 0) {
-                        // lines the full text needs at this width (the visible layout is cut at 4 lines)
-                        CharSequence tx = body.getText();
-                        android.text.StaticLayout full = android.text.StaticLayout.Builder.obtain(tx, 0, tx.length(), body.getPaint(), w)
-                            .setLineSpacing(body.getLineSpacingExtra(), body.getLineSpacingMultiplier()).build();
-                        show = full.getLineCount() > 4;
-                    }
-                    final int vis = show ? View.VISIBLE : View.GONE;
-                    // changed after this layout pass, not during it
-                    if (more.getVisibility() != vis) more.post(new Runnable() {
-                        @Override public void run() { more.setVisibility(vis); }
-                    });
-                }
-            });
-            more.setOnClickListener(v -> {
-                boolean open = body.getMaxLines() > 4;
-                TransitionManager.beginDelayedTransition(content, new AutoTransition().setDuration(220));
-                body.setMaxLines(open ? 4 : Integer.MAX_VALUE);
-                body.setEllipsize(open ? TextUtils.TruncateAt.END : null);
-                more.setText(open ? "More" : "Less");
-            });
         }
         String who = RevViews.firstName(x.who);
         if (!who.isEmpty() || x.verified) {

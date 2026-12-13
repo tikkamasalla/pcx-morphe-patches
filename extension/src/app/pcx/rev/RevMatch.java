@@ -40,6 +40,17 @@ final class RevMatch {
         double score, recall, prec, rank;
         /** Per-star counts (index 1..5) when the search already has them. */
         int[] hist;
+        /** Subset rule (see subset): number of distinctive words of the candidate, and the key two entries of the same product share. */
+        int dwords;
+        String key = "";
+        List<String> dlist = new ArrayList<>();
+        /** Subset rule: how many of our distinctive words the candidate lacks, and whether its first word stood in for our brand. */
+        int extras;
+        boolean alias;
+        /** Subset rule: the first telling word of our title (one of its first three words) is not in the candidate. */
+        boolean leadMiss;
+        /** A candidate that covers few of our words and lacks the word our title opens with: it may join a better entry as a duplicate listing, never stand alone. */
+        boolean weak;
     }
 
     private static final Pattern STRIP_VARIANT = Pattern.compile(
@@ -248,5 +259,150 @@ final class RevMatch {
         c.rank = c.score + (c.variant == p.variant ? 0.02 : 0);
         int missing = pn.size() - hit, extra = cn.size() - hit;
         return (missing == 0 || extra == 0) && missing <= 1 && c.recall >= LOOSE_RECALL && c.prec >= LOOSE_PREC;
+    }
+
+    // ---- subset rule (the star index, see RevIndex.find) ----
+
+    /** Product nouns and descriptors that do not tell two products of one line apart; they never have to be matched and never count. */
+    private static final Set<String> SUBGEN = new HashSet<>(Arrays.asList("pizza", "breast", "boneless", "skinless", "cereal"));
+    /** Words that name a variety: if one of ours is missing from the candidate the candidate is another product ("OREO Double Stuf" is not "OREO"). */
+    private static final Set<String> VARIETY = new HashSet<>(Arrays.asList(
+        "double", "stuf", "mega", "mini", "honey", "nut", "vanilla", "strawberry", "cinnamon", "maple", "apple", "lemon", "lime",
+        "orange", "cherry", "peach", "berry", "blueberry", "raspberry", "banana", "caramel", "mint", "spicy", "hot", "mild", "bbq", "ranch", "garlic", "cheddar",
+        "jalapeno", "coconut", "pumpkin", "almond", "pepperoni", "hawaiian", "supreme", "margherita", "mushroom", "sausage", "bacon", "vegetarian",
+        "light", "lite", "unsweetened"));
+    /** Descriptive words that may open a title without naming the product (checked by the lead word rule only). */
+    private static final Set<String> DESCR = new HashSet<>(Arrays.asList(
+        "chocolate", "sandwich", "cookie", "cereal", "breakfast", "whole", "grain", "food", "wet", "dry", "cat", "dog", "soft", "baked", "ready", "free", "ground"));
+    private static final Pattern PAREN = Pattern.compile("\\([^)]*\\)|\\[[^\\]]*\\]");
+
+    /** The text without its parenthesised parts ("(4 Cheese)", "(340 g)"). */
+    static String stripParens(String s) {
+        return PAREN.matcher(s == null ? "" : s).replaceAll(" ");
+    }
+
+    /** The words and every two neighbouring words written together ("take alongs" also as "takealongs"). */
+    static List<String> joins(List<String> t) {
+        ArrayList<String> out = new ArrayList<>(t);
+        for (int i = 0; i + 1 < t.size(); i++) out.add(t.get(i) + t.get(i + 1));
+        return out;
+    }
+
+    /** First word of a name outside parentheses (stemmed, as tokens gives it), or "". */
+    static String firstWord(String name) {
+        List<String> t = tokens(stripParens(name), true);
+        return t.isEmpty() ? "" : t.get(0);
+    }
+
+    /** The distinctive words of a title: no brand words, sizes, generic words, parenthesised parts or product nouns of SUBGEN. */
+    private static List<String> distinct(String name, List<String> brandWords) {
+        String s = stripParens(name);
+        List<String> t = tokens(s, false);
+        if (t.isEmpty()) t = tokens(name, false);
+        ArrayList<String> out = new ArrayList<>();
+        for (String w : minus(t, brandWords)) if (!SUBGEN.contains(w)) out.add(w);
+        return out;
+    }
+
+    /**
+     * The subset rule: candidate c is the product p when (1) the brand matches (our brand words are all in the candidate's name, PC and
+     * President's Choice are one, "Dr Oetker" is "Dr. Oetker"; or the candidate spells no brand and its first word, a brand word of the index
+     * (firstIsBrand), is one of ours: OREO under Christie, Cheerios under General Mills), and (2) every distinctive word of the candidate (its
+     * name without brand, sizes, parentheses and generic words) is in our title (compounds joined: "Take Alongs" is "TakeAlongs"). Words of OURS the
+     * candidate lacks are ignored ("Thin Crust", "Whole Grain Breakfast Cereal") unless one names a variety (VARIETY). A candidate with no
+     * distinctive word at all is only taken for a title that has none either. Fills dwords (more is better), key, variant, score, rank.
+     */
+    static boolean subset(Prod p, Cand c, boolean firstIsBrand) {
+        // a brand field that is really promo text ("Sale: $5.29, was ...", "Subscribe & Earn") is no brand
+        if (p.brand.indexOf('$') >= 0 || p.name.indexOf('$') >= 0 || tokens(p.brand, true).size() > 4) return false;
+        List<String> pb = tokens(p.brand, true);
+        List<String> cAll = joins(tokens(c.name + " " + c.brand, true));
+        boolean ok = !pb.isEmpty();
+        for (String b : pb) if (!has(cAll, b)) ok = false;
+        List<String> pAll = joins(tokens(p.brand + " " + p.name, true));
+        List<String> own = new ArrayList<>(pb);
+        if (!ok) {
+            if (!firstIsBrand || pb.isEmpty() || STORE_BRAND.matcher(fold(p.brand)).find()) return false;
+            String first = firstWord(c.name);
+            if (first.length() < 3 || !has(pAll, first)) return false;
+            own.add(first);
+        }
+        List<String> cd = distinct(c.name, own);
+        List<String> pw = distinct(p.name, own);
+        if (cd.isEmpty() && !pw.isEmpty()) return false;
+        List<String> hay = joins(pw);
+        int matched = 0;
+        for (int i = 0; i < cd.size(); ) {
+            String t = cd.get(i);
+            if (has(hay, t)) {
+                matched++;
+                i++;
+            } else if (i + 1 < cd.size() && has(hay, t + cd.get(i + 1))) {
+                matched += 2;
+                i += 2;
+            } else {
+                return false;
+            }
+        }
+        int extras = 0;
+        for (String w : pw) {
+            if (has(cAll, w)) continue;
+            extras++;
+            if (VARIETY.contains(w)) return false;
+        }
+        c.extras = extras;
+        c.leadMiss = false;
+        c.weak = false;
+        for (int i = 0; i < Math.min(3, pw.size()); i++) {
+            if (DESCR.contains(pw.get(i))) continue;
+            c.leadMiss = !has(cAll, pw.get(i));
+            break;
+        }
+        c.weak = c.extras >= 3 && matched <= 3 && c.leadMiss;
+        c.alias = !ok;
+        char[] key = String.join("", cd).toCharArray();
+        Arrays.sort(key);
+        c.dwords = matched;
+        c.dlist = cd;
+        c.variant = variantOf(c.name);
+        c.key = new String(key) + "/" + c.variant;
+        c.recall = pw.isEmpty() ? 1 : (double) matched / pw.size();
+        c.score = c.recall;
+        c.rank = matched + (c.variant == p.variant ? 0.5 : 0);
+        return true;
+    }
+
+    /**
+     * From the candidates that passed subset(): the best one first (most distinctive words, then the same variant as ours, then most reviews), then the
+     * entries of the same product, best first: those with the same distinctive-word key (one product listed twice, say "Smucker's Uncrustables" under two
+     * spellings of the apostrophe) and a small duplicate listing that lacks exactly one distinctive word of the best entry ("Quattro Formaggi Frozen Pizza"
+     * with 1 review next to "Ristorante Pizza Quattro Formaggi" with 10; at most a quarter of its reviews, so it cannot pull the average; a bigger
+     * entry such as "Root Beer" next to "Creamy Root Beer" is another product and stays out).
+     */
+    static List<Cand> pickSubset(List<Cand> passed) {
+        ArrayList<Cand> all = new ArrayList<>(passed);
+        java.util.Collections.sort(all, new java.util.Comparator<Cand>() {
+            @Override public int compare(Cand a, Cand b) {
+                int c = Double.compare(b.rank, a.rank);
+                return c != 0 ? c : b.count - a.count;
+            }
+        });
+        ArrayList<Cand> out = new ArrayList<>();
+        Cand top = null;
+        for (Cand c : all) if (!c.weak) {
+            top = c;
+            break;
+        }
+        if (top == null) return out;
+        for (Cand c : all) {
+            if (out.size() >= 4) break;
+            boolean dup = c == top || c.key.equals(top.key);
+            if (!dup && c.variant == top.variant && c.dlist.size() >= 2 && c.dlist.size() == top.dlist.size() - 1 && c.count * 4 <= top.count) {
+                dup = true;
+                for (String w : c.dlist) if (!has(top.dlist, w)) dup = false;
+            }
+            if (dup) out.add(c);
+        }
+        return out;
     }
 }

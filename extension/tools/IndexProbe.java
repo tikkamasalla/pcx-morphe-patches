@@ -31,7 +31,7 @@ public final class IndexProbe {
             worst = Math.max(worst, d);
             n++;
             if (h != null) hit++;
-            System.out.println((h == null ? "NONE  " : "HIT   ") + "[" + f[0] + " | " + f[1] + "]" + (h == null ? "" : "  ->  " + h.name + "  " + h.avg + " (" + h.count + ") " + h.slug) + "   " + d / 1000 + "us");
+            System.out.println((h == null ? "NONE  " : "HIT   ") + "[" + f[0] + " | " + f[1] + "]" + (h == null ? "" : "  ->  " + String.join(" + ", h.names) + "  " + h.avg + " (" + h.count + ") " + RevIndex.keyOf(h)) + "   " + d / 1000 + "us");
         }
         System.out.println("products " + n + " hits " + hit + " avg " + (tot / Math.max(1, n)) / 1000 + "us worst " + worst / 1000 + "us");
     }

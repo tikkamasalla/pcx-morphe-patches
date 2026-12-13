@@ -13,6 +13,7 @@ import java.nio.charset.Charset;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
@@ -22,7 +23,7 @@ import java.util.zip.GZIPInputStream;
  * The star index of the ChickAdvisor mirror, shipped inside the app (assets/pcxrev/chick-index.bin, gzip text; built by tools/ChickIndexBuild.java):
  * one entry per mirrored product with its name, average (tenths), review count and slug (left out when it is the name's own slug). Entries are
  * found by the first three identity words of their name (the brand comes first on ChickAdvisor), and a product of ours is matched against those
- * entries with RevMatch.loose, so tile stars and the product-page row need no network. Loaded once, lazily, on a low-priority thread after the app
+ * entries with RevMatch.subset, so tile stars and the product-page row need no network. Loaded once, lazily, on a low-priority thread after the app
  * has started drawing (never on the main thread); until it is loaded nothing here answers and the callers behave as if the source were paused.
  * Memory: the name bytes stay as they are (decoded only for the few entries a match looks at), plus one int offset per entry and the word index.
  */
@@ -33,11 +34,17 @@ final class RevIndex {
     static final String ASSET = "pcxrev/chick-index.bin";
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final int[] NONE = new int[0];
-    /** At most this many pre-filtered candidates go through RevMatch.loose (best word overlap first). */
-    private static final int MAX_LOOSE = 80;
+    /** At most this many pre-filtered candidates go through RevMatch.subset (best word overlap first). */
+    private static final int MAX_LOOSE = 600;
+    /** A brand-like word of our name only stands for a brand when its entry list is not huge. */
+    private static final int MAX_ALIAS = 3000;
+    /** A word with at most this many entries (as one of the first three words of a name) is rare enough to name a product. */
+    private static final int RARE = 15;
 
     static final class Hit {
+        /** The first (best) entry; slugs and names hold every entry merged into this answer (same product listed more than once). */
         String slug, name;
+        String[] slugs, names;
         double avg;
         int count;
         double rank;
@@ -151,7 +158,7 @@ final class RevIndex {
 
     // ---- matching ----
 
-    /** The best mirrored product for ours (RevMatch.loose rules), or null: no match, or the index is not loaded yet. Memoised per product. */
+    /** The best mirrored product for ours (RevMatch.subset rule), or null: no match, or the index is not loaded yet. Memoised per product. */
     static Hit match(RevMatch.Prod p) {
         RevIndex x = inst;
         if (x == null || p == null || p.brand.trim().isEmpty()) return null;
@@ -160,7 +167,7 @@ final class RevIndex {
         if (m != null) return m == MISS ? null : (Hit) m;
         long t0 = SystemClock.elapsedRealtime();
         Hit h = x.find(p);
-        Log.d(TAG, "index " + p.code + " [" + p.brand + " | " + p.name + "] -> " + (h == null ? "none" : h.name + " " + h.avg + " (" + h.count + ") " + h.slug) + " in " + (SystemClock.elapsedRealtime() - t0) + " ms");
+        Log.d(TAG, "index " + p.code + " [" + p.brand + " | " + p.name + "] -> " + (h == null ? "none" : String.join(" + ", h.names) + " " + h.avg + " (" + h.count + ") " + keyOf(h)) + " in " + (SystemClock.elapsedRealtime() - t0) + " ms");
         if (MEMO.size() > 3000) MEMO.clear();
         MEMO.put(key, h == null ? MISS : h);
         return h;
@@ -173,10 +180,10 @@ final class RevIndex {
 
     private Hit find(RevMatch.Prod p) {
         List<String> brand = RevMatch.tokens(p.brand, true);
-        List<String> all = RevMatch.tokens(p.name, true);
         ArrayList<String> core = new ArrayList<>();
-        for (String t : RevMatch.tokens(p.name, false)) if (!has(brand, t)) core.add(t);
-        // candidates: the smallest list of a brand word (every brand word must be in the name), plus the entries that start like our title (OREO filed as "Christie OREO")
+        for (String t : RevMatch.tokens(RevMatch.stripParens(p.name), false)) if (!has(brand, t)) core.add(t);
+        // candidates: the smallest list of a brand word (every brand word must be in the name), plus the entries that start with a brand-like word of
+        // our name (OREO filed as "OREO Cookies" under Christie, Cheerios under General Mills; the word is not our brand, and RevMatch.subset checks it)
         int[] a = brand.isEmpty() ? NONE : null;
         for (String b : brand) {
             int[] l = words.get(b);
@@ -186,66 +193,103 @@ final class RevIndex {
             }
             if (a == null || l.length < a.length) a = l;
         }
-        // (a name stands in for a brand it does not spell out only when its first word is a brand word: the list of a plain first word such as "milk" is never looked at)
-        int[] f = all.isEmpty() || !brands.contains(all.get(0)) ? NONE : words.get(all.get(0));
-        if (f == null) f = NONE;
         if (a == null) a = NONE;
-        int need = core.size() >= 3 ? core.size() - 2 : core.size() >= 2 ? 1 : 0;
+        LinkedHashSet<Integer> ids = new LinkedHashSet<>();
+        for (int id : a) ids.add(id);
+        if (!RevMatch.loblaw(p.brand)) {
+            for (String t : RevMatch.tokens(RevMatch.stripParens(p.name), true)) {
+                if (!brands.contains(t) || has(brand, t)) continue;
+                int[] l = words.get(t);
+                if (l != null && l.length <= MAX_ALIAS) for (int id : l) ids.add(id);
+            }
+        }
         String[] needles = new String[core.size()];
         for (int i = 0; i < needles.length; i++) {
             String t = core.get(i);
             needles[i] = t.length() > 4 ? t.substring(0, t.length() - 1) : t;
         }
-        // pre-filter on the lower-cased name (a few substring tests per entry), then keep the best-overlapping ones for the exact rules
+        // pre-filter on the lower-cased name (a few substring tests per entry): it must share a word with ours; the exact rule decides
         int[] pick = new int[MAX_LOOSE];
         int[] pickHits = new int[MAX_LOOSE];
         int np = 0;
-        int last = -1;
-        for (int pass = 0; pass < 2; pass++) {
-            int[] src = pass == 0 ? a : f;
-            for (int id : src) {
-                if (pass == 1 && has(id, a)) continue;
-                String nm = fast(name(id));
-                int hits = 0;
-                for (String nd : needles) if (nm.contains(nd)) hits++;
-                if (hits < need) continue;
-                if (np < MAX_LOOSE) {
-                    pick[np] = id;
-                    pickHits[np++] = hits;
+        for (int id : ids) {
+            String nm = fast(name(id));
+            String joined = null;
+            int hits = 0;
+            for (String nd : needles) {
+                if (nm.contains(nd)) {
+                    hits++;
                 } else {
-                    int worst = 0;
-                    for (int i = 1; i < np; i++) if (pickHits[i] < pickHits[worst]) worst = i;
-                    if (hits > pickHits[worst]) {
-                        pick[worst] = id;
-                        pickHits[worst] = hits;
-                    }
+                    if (joined == null) joined = nm.replace(" ", "");
+                    if (joined.contains(nd)) hits++;
+                }
+            }
+            if (hits < 1 && needles.length > 0) continue;
+            if (np < MAX_LOOSE) {
+                pick[np] = id;
+                pickHits[np++] = hits;
+            } else {
+                int worst = 0;
+                for (int i = 1; i < np; i++) if (pickHits[i] < pickHits[worst]) worst = i;
+                if (hits > pickHits[worst]) {
+                    pick[worst] = id;
+                    pickHits[worst] = hits;
                 }
             }
         }
-        Hit best = null;
-        RevMatch.Cand c = new RevMatch.Cand();
+        ArrayList<RevMatch.Cand> passed = new ArrayList<>();
+        HashMap<RevMatch.Cand, Integer> idOf = new HashMap<>();
         for (int i = 0; i < np; i++) {
             int id = pick[i];
+            RevMatch.Cand c = new RevMatch.Cand();
             c.name = name(id);
-            c.brand = "";
-            if (!RevMatch.loose(p, c)) continue;
-            // a name that does not spell out our brand stands in for it only when its first word is itself a brand (OREO, Cheerios), not a plain word
-            // ("Pizza Buns"); the old brand listing had that check built in (the first word had to be a brand page)
-            List<String> ct = RevMatch.tokens(c.name, true);
-            boolean full = true;
-            for (String b : brand) if (!has(ct, b)) full = false;
-            if (!full && (ct.isEmpty() || !brands.contains(ct.get(0)))) continue;
-            int count = count(id);
-            if (best == null || c.rank > best.rank + 1e-9 || (Math.abs(c.rank - best.rank) <= 1e-9 && count > best.count)) {
-                if (best == null) best = new Hit();
-                best.rank = c.rank;
-                best.name = c.name;
-                best.count = count;
-                best.avg = avg(id);
-                best.slug = slug(id);
-            }
+            c.count = count(id);
+            c.avg = avg(id);
+            if (!RevMatch.subset(p, c, brands.contains(RevMatch.firstWord(c.name)))) continue;
+            // (RevMatch.pickSubset keeps a weak candidate, one that covers few of our words and lacks the word our title opens with, from standing alone:
+            // "oily shampoo" is not "Fructis Fortifying Shampoo", "Oreo snack packs" is not "OREO Cakesters"); a single common word next to several
+            // of ours is no product either: it must be brand-like or rare
+            if (c.dwords == 1 && c.extras >= 2 && !c.alias && !identity(c.dlist)) continue;
+            passed.add(c);
+            idOf.put(c, id);
         }
-        return best;
+        List<RevMatch.Cand> top = RevMatch.pickSubset(passed);
+        if (top.isEmpty()) return null;
+        Hit h = new Hit();
+        int n2 = top.size(), total = 0;
+        double sum = 0;
+        h.slugs = new String[n2];
+        h.names = new String[n2];
+        for (int i = 0; i < n2; i++) {
+            RevMatch.Cand c = top.get(i);
+            h.slugs[i] = slug(idOf.get(c));
+            h.names[i] = c.name;
+            total += c.count;
+            sum += c.avg * c.count;
+        }
+        h.slug = h.slugs[0];
+        h.name = h.names[0];
+        h.count = total;
+        h.avg = total == 0 ? top.get(0).avg : sum / total;
+        h.rank = top.get(0).rank;
+        return h;
+    }
+
+    /** True when one of the words names a product line: it is brand-like (starts names) or has a short entry list. */
+    private boolean identity(List<String> ws) {
+        for (String w : ws) {
+            if (brands.contains(w)) return true;
+            int[] l = words.get(w);
+            if (l == null || l.length <= RARE) return true;
+        }
+        return false;
+    }
+
+    /** The slug field of a Src: the slugs of every merged entry, comma separated (RevChick.detail reads each). */
+    static String keyOf(Hit h) {
+        StringBuilder sb = new StringBuilder();
+        for (String s : h.slugs) sb.append(sb.length() == 0 ? "" : ",").append(s);
+        return sb.toString();
     }
 
     private static boolean has(int id, int[] sorted) {
