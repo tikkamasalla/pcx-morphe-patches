@@ -71,6 +71,8 @@ Off by default:
 3. Paste `github.com/tikkamasalla/pcx-morphe-patches` and tap **Add**.
 4. The source appears as "PC Express patches" with 12 patches (the 11 above and the debug one under Expert) and PC Express 26.9.11 (580) on the Apps screen.
 
+On a phone with Morphe Manager installed, open https://morphe.software/add-source?github=tikkamasalla/pcx-morphe-patches to add the source with one tap.
+
 Manager reads `patches-bundle.json` from this repository and downloads the bundle from the release it points to. The direct link `https://raw.githubusercontent.com/tikkamasalla/pcx-morphe-patches/main/patches-bundle.json` also works as a source URL.
 
 Patching on the phone works since 1.0.1: the Dark mode patch no longer uses `javax.imageio` (the recoloured basket icons ship as PNG files inside the bundle), so the Java runtime inside Morphe Manager can run it. Patching with the Morphe desktop CLI (`morphe-desktop` jar, 2.3.0) also works.
