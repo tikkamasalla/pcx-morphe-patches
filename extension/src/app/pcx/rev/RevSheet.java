@@ -62,10 +62,15 @@ final class RevSheet {
     private final ArrayList<RevResult.Review> list = new ArrayList<>();
     private int added;
     private static final int BATCH = 20;
+    /** The reviews in list (by identity), so a page that arrives later adds only the new ones; a page is being fetched / the last fetch failed. */
+    private final java.util.Set<RevResult.Review> listed = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<RevResult.Review, Boolean>());
+    private boolean paging, pageFailed;
     private float progress;
     private ValueAnimator anim;
     private boolean closing;
     private int inset;
+    /** The content shows the spinner (histogram and reviews not in yet). */
+    private boolean spinner;
 
     static void open(Activity act, RevResult r, double avg, int count) {
         dismissNow();
@@ -272,7 +277,8 @@ final class RevSheet {
         side.addView(text(RevViews.count(hCount), 13, t.sec, false), lp(wrap, wrap, 0, 6, 0, 0));
         head.addView(side, lp(wrap, wrap, 14, 2, 0, 0));
         content.addView(head, lp(match, wrap, 0, 4, 0, 0));
-        if (r.needsDetail()) {
+        spinner = r.needsDetail();
+        if (spinner) {
             // average and count only so far: the histogram and the reviews are being read from the product page
             ProgressBar pb = new ProgressBar(act);
             pb.setIndeterminate(true);
@@ -342,15 +348,17 @@ final class RevSheet {
         renderCards();
     }
 
-    /** Sources that only brought average and count get their per-star counts and review texts now (in parallel); the sheet is rebuilt when they arrive. */
+    /**
+     * The sheet opened on the spinner: the product page's prefetch is still running (waited for) or never ran, so the per-star counts and review
+     * texts are fetched now; the sheet is rebuilt when they are in (also when the prefetch finished between the build and this call).
+     */
     private void loadDetails() {
-        if (!r.needsDetail()) return;
+        if (!spinner) return;
         final RevResult src = r;
         Thread th = new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    RevLookup.fillDetails(src);
-                    RevStore.put(src);
+                    PcxRev.details(src);
                     act.runOnUiThread(new Runnable() {
                         @Override public void run() {
                             if (current != RevSheet.this || closing) return;
@@ -367,9 +375,9 @@ final class RevSheet {
         th.start();
     }
 
-    /** Histogram bars grow in when the sheet opens. */
+    /** Histogram bars grow in when the sheet opens (the rows exist only when the content was built without the spinner). */
     private void animateBars() {
-        if (r.needsDetail()) return;
+        if (spinner) return;
         for (int s = 1; s <= 5; s++) {
             View track = ((ViewGroup) rows[s].getChildAt(1));
             final View fill = ((ViewGroup) track).getChildAt(0);
@@ -409,8 +417,9 @@ final class RevSheet {
     private void renderCards() {
         cards.removeAllViews();
         list.clear();
+        listed.clear();
         added = 0;
-        for (RevResult.Review x : r.reviews) if (selected == 0 || x.stars == selected) list.add(x);
+        appendNew();
         if (list.isEmpty()) {
             TextView e = text("No " + selected + "★ reviews to show.", 14, t.sec, false);
             e.setPadding(dp(4), dp(12), dp(4), dp(12));
@@ -426,12 +435,57 @@ final class RevSheet {
         for (; added < end; added++) cards.addView(card(list.get(added)), lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 10));
     }
 
-    /** Adds the next batch of cards when the end of what is shown is less than one and a half screens away (also when the list is too short to scroll at all). */
+    /** Adds the reviews of the merged list that match the filter and are not in list yet (at its end). */
+    private void appendNew() {
+        ArrayList<RevResult.Review> all;
+        synchronized (r) {
+            all = new ArrayList<>(r.reviews);
+        }
+        for (RevResult.Review x : all) if ((selected == 0 || x.stars == selected) && listed.add(x)) list.add(x);
+    }
+
+    /**
+     * Adds the next batch of cards when the end of what is shown is less than one and a half screens away (also when the list is too short to
+     * scroll at all); when every review in hand has its card and a source has more, its next page is fetched first.
+     */
     private void more() {
-        if (added >= list.size() || closing || scroll.getChildCount() == 0) return;
+        if (closing || spinner || scroll.getChildCount() == 0) return;
         int left = scroll.getChildAt(0).getHeight() - (scroll.getScrollY() + scroll.getHeight());
         if (left > scroll.getHeight() * 3 / 2) return;
-        addBatch();
+        if (added < list.size()) addBatch();
+        else if (!paging && !pageFailed && r.hasMore()) fetchPage();
+    }
+
+    /** Fetches the next page of the paged sources in the background (a small spinner below the last card meanwhile), then lists what is new. */
+    private void fetchPage() {
+        paging = true;
+        final ProgressBar pb = new ProgressBar(act);
+        pb.setIndeterminate(true);
+        pb.setIndeterminateTintList(ColorStateList.valueOf(t.sec));
+        cards.addView(pb, lp(dp(24), dp(24), 0, 6, 0, 12));
+        ((LinearLayout.LayoutParams) pb.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
+        Thread th = new Thread(new Runnable() {
+            @Override public void run() {
+                final boolean ok = PcxRev.morePages(r);
+                act.runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        paging = false;
+                        cards.removeView(pb);
+                        if (current != RevSheet.this || closing) return;
+                        if (!ok) {
+                            pageFailed = true;
+                            return;
+                        }
+                        boolean none = list.isEmpty();
+                        appendNew();
+                        if (none && !list.isEmpty()) cards.removeAllViews();   // the "No N★ reviews" line
+                        scroll.post(RevSheet.this::more);
+                    }
+                });
+            }
+        }, "pcx-reviews-more");
+        th.setDaemon(true);
+        th.start();
     }
 
     private View card(RevResult.Review x) {

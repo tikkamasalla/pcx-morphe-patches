@@ -90,7 +90,7 @@ public final class PcxRev {
         return null;
     }
 
-    /** Average and count shown for a result: PC's own tile rating of the product (when seen since the app started) merged with the outside one, weighted by count. */
+    /** Average and count shown for a result: PC's own tile rating of the product (when seen this session) merged with the outside one, weighted by count. */
     static double[] combined(RevResult r) {
         double[] pc = RevTiles.PC.get(r.code);
         if (pc == null || pc[1] <= 0) return new double[] {r.avg, r.count};
@@ -135,6 +135,7 @@ public final class PcxRev {
             if (c == null || prev != null) WORKER.execute(new Runnable() {
                 @Override public void run() { work(p, code, prev); }
             });
+            else prefetchDetails(curResult);   // no lookup follows: the sheet's histogram and reviews are read now
         } catch (Throwable t) {
             Log.w(TAG, "onDetails", t);
         }
@@ -189,6 +190,79 @@ public final class PcxRev {
         MAIN.post(new Runnable() {
             @Override public void run() { RevRow.syncAll(); }
         });
+        prefetchDetails(curResult);
+    }
+
+    // ---- sheet details, read while the product page is open ----
+
+    /** One detail fetch at a time (the page's prefetch and an open sheet share the same source objects). */
+    private static final Object DETAIL_LOCK = new Object();
+    private static final ExecutorService DETAIL = Executors.newSingleThreadExecutor(new ThreadFactory() {
+        @Override public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "pcx-reviews-detail");
+            t.setDaemon(true);
+            t.setPriority(Thread.MIN_PRIORITY + 1);
+            return t;
+        }
+    });
+
+    /** The page shows r in its rating row: its per-star counts and review texts are fetched in the background now, so the sheet opens filled. */
+    static void prefetchDetails(final RevResult r) {
+        if (r == null || !r.needsDetail()) return;
+        DETAIL.execute(new Runnable() {
+            @Override public void run() {
+                if (r != curResult) return;   // the page changed before this ran
+                long t0 = System.currentTimeMillis();
+                if (details(r)) Log.d(TAG, "sheet prefetch " + r.code + " in " + (System.currentTimeMillis() - t0) + " ms");
+                MAIN.post(new Runnable() {
+                    @Override public void run() { RevRow.syncAll(); }
+                });
+            }
+        });
+    }
+
+    /**
+     * Fetches what r still needs for the sheet and saves it (off the main thread). Waits while another fetch runs; while it fetches r reports
+     * needsDetail(), so an open sheet keeps its spinner until merge() is done. Returns true when it fetched.
+     */
+    static boolean details(RevResult r) {
+        synchronized (DETAIL_LOCK) {
+            if (!r.needsDetail()) return false;
+            r.filling = true;
+            try {
+                RevLookup.fillDetails(r);
+                RevStore.put(r);
+            } finally {
+                r.filling = false;
+            }
+            return true;
+        }
+    }
+
+    /**
+     * The open sheet reached the end of its list: every source that has more texts fetches its next page, then the list is merged and saved
+     * (off the main thread, one fetch at a time like details). True when at least one page arrived.
+     */
+    static boolean morePages(RevResult r) {
+        synchronized (DETAIL_LOCK) {
+            boolean got = false;
+            for (RevResult.Src s : r.srcs) {
+                RevSource src = s.detail && s.more ? RevSource.byId(s.id) : null;
+                if (src == null) continue;
+                try {
+                    int before = s.reviews.size();
+                    if (src.page(s)) got = true;
+                    Log.d(TAG, "sheet page " + s.id + " " + r.code + ": +" + (s.reviews.size() - before) + " = " + s.reviews.size() + (s.more ? ", more" : ", end"));
+                } catch (Throwable t) {
+                    Log.d(TAG, "sheet page " + s.id + " " + r.code + " failed: " + t.getMessage());
+                }
+            }
+            if (got) {
+                r.merge();
+                RevStore.put(r);
+            }
+            return got;
+        }
     }
 
     /** The star index has just been loaded: the page that is open (its lookup began before) gets the index's numbers now. */
@@ -202,6 +276,7 @@ public final class PcxRev {
             MAIN.post(new Runnable() {
                 @Override public void run() { RevRow.syncAll(); }
             });
+            prefetchDetails(ov);
         } catch (Throwable t) {
             Log.w(TAG, "indexReady", t);
         }

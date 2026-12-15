@@ -157,5 +157,24 @@ val hideSponsoredPatch = bytecodePatch(
                 return-object v0
             """,
         )
+
+        // 5. product page: the page waits (combineLatest in GroceryPdpViewModel.initWith) for the SDUI request of the "my-pcx-product-details-page"
+        //    slug, which only brings the sponsored carousel and the Related / Bestsellers / Recently viewed carousels. When none of them is wanted, the
+        //    flow fails at once and its own catch emits the app's empty value O(null), so the page renders without that request.
+        PdpSponsoredCarouselsFlowFingerprint.method.guardWithSetting(
+            "Lapp/pcx/ext/PcxPrefs;->sponsored()Z",
+            listOf("pcx_related", "pcx_bestsellers", "pcx_recent").joinToString("") { key ->
+                """
+                    const-string v0, "$key"
+                    invoke-static {v0}, Lapp/pcx/ext/PcxPrefs;->get(Ljava/lang/String;)Z
+                    move-result v0
+                    if-nez v0, :pcx_stock
+                """
+            } + """
+                new-instance v0, Ljava/lang/IllegalStateException;
+                invoke-direct {v0}, Ljava/lang/IllegalStateException;-><init>()V
+                throw v0
+            """,
+        )
     }
 }

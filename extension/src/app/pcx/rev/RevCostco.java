@@ -88,13 +88,34 @@ final class RevCostco extends RevSource {
         return out;
     }
 
+    /** Reviews per request; the sheet asks for the next page when the reader nears the end of the list. */
+    private static final int PAGE = 30;
+
     @Override void detail(RevResult.Src r) throws Exception {
+        r.next = 0;
+        ArrayList<RevResult.Review> list = new ArrayList<>();
+        fetch(r, list);
+        r.reviews.clear();
+        r.reviews.addAll(list);
+        r.detail = true;
+    }
+
+    @Override boolean page(RevResult.Src r) throws Exception {
+        if (!r.more) return false;
+        ArrayList<RevResult.Review> list = new ArrayList<>();
+        fetch(r, list);
+        r.reviews.addAll(list);
+        return true;
+    }
+
+    /** One page of review texts from offset r.next; moves r.next past it and says in r.more whether the service has more. */
+    private static void fetch(RevResult.Src r, List<RevResult.Review> list) throws Exception {
         String body = RevNet.fetch(RevNet.COSTCO, BASE + "reviews.json?" + COMMON + "&Filter=ProductId:" + URLEncoder.encode(r.key, "UTF-8")
-            + "&Sort=Helpfulness:desc,SubmissionTime:desc&Limit=10", JSON, "UTF-8");
+            + "&Sort=Helpfulness:desc,SubmissionTime:desc&Offset=" + r.next + "&Limit=" + PAGE, JSON, "UTF-8");
         JSONObject root = new JSONObject(body);
         JSONArray res = root.optJSONArray("Results");
-        ArrayList<RevResult.Review> list = new ArrayList<>();
-        for (int i = 0; res != null && i < res.length(); i++) {
+        int raw = res == null ? 0 : res.length();
+        for (int i = 0; i < raw; i++) {
             JSONObject j = res.optJSONObject(i);
             if (j == null) continue;
             RevResult.Review x = new RevResult.Review();
@@ -108,8 +129,7 @@ final class RevCostco extends RevSource {
             if (x.stars < 1 || x.stars > 5 || (x.title.isEmpty() && x.text.isEmpty())) continue;
             list.add(x);
         }
-        r.reviews.clear();
-        r.reviews.addAll(list);
-        r.detail = true;
+        r.next += raw;
+        r.more = raw > 0 && r.next < root.optInt("TotalResults", 0);
     }
 }

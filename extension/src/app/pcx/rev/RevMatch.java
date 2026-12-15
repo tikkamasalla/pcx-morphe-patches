@@ -73,9 +73,17 @@ final class RevMatch {
         // soda / sparkling water / pop are one thing, cooked / uncooked is no difference (owner)
         "water", "seltzer", "mineral", "carbonated", "cooked", "uncooked", "precooked", "fully", "frozen"));
 
+    /** Precompiled: String.replaceAll / split compile their regex on every call (ICU, ~0.3 ms each on the Moto), and fold/tokens run for
+     *  every index candidate of every tile while the app parses a page (test30: 121 tile lookups held the Home response 13 s). */
+    private static final Pattern MARKS = Pattern.compile("\\p{M}+");
+    private static final Pattern NON_ALNUM = Pattern.compile("[^a-z0-9]+");
+
     static String fold(String s) {
         if (s == null) return "";
-        s = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT);
+        boolean ascii = true;
+        for (int i = 0; i < s.length() && ascii; i++) ascii = s.charAt(i) < 128;
+        // NFD of pure ASCII is the same text and has no combining marks
+        s = (ascii ? s : MARKS.matcher(Normalizer.normalize(s, Normalizer.Form.NFD)).replaceAll("")).toLowerCase(Locale.ROOT);
         return s.replace("’", "").replace("'", "").replace("\uFFFD", "").replace("&", " and ");
     }
 
@@ -98,9 +106,23 @@ final class RevMatch {
 
     /** Identity tokens of a title: variant words, sizes, stop words removed. Generic words removed unless keepGeneric. */
     static List<String> tokens(String raw, boolean keepGeneric) {
+        // memoised: an index lookup tokenises the same candidate names (and our own brand/title) hundreds of times; the list is shared and
+        // unmodifiable, so a caller that adds to it copies it first
+        String k = (keepGeneric ? "1" : "0") + raw;
+        List<String> m = TOKENS.get(k);
+        if (m != null) return m;
+        if (TOKENS.size() > 30000) TOKENS.clear();
+        m = java.util.Collections.unmodifiableList(tokens0(raw, keepGeneric));
+        TOKENS.put(k, m);
+        return m;
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, List<String>> TOKENS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static List<String> tokens0(String raw, boolean keepGeneric) {
         String s = STRIP_VARIANT.matcher(fold(raw)).replaceAll(" ").replace("presidents choice", "pc").replace("p.c.", "pc");
         ArrayList<String> out = new ArrayList<>();
-        for (String t : s.split("[^a-z0-9]+")) {
+        for (String t : NON_ALNUM.split(s)) {
             if (t.isEmpty() || STOP.contains(t) || SIZE.matcher(t).matches()) continue;
             t = stem(t);
             if (!keepGeneric && GENERIC.contains(t)) continue;
@@ -159,7 +181,7 @@ final class RevMatch {
     static boolean score(Prod p, Cand c) {
         List<String> brand = tokens(p.brand, true);
         List<String> cBrand = tokens(c.brand, true);
-        List<String> cAll = tokens(c.name, true);
+        List<String> cAll = new ArrayList<>(tokens(c.name, true));   // tokens() lists are shared (memoised): copy before adding
         cAll.addAll(cBrand);
         boolean alias = false;
         for (String b : brand) if (!has(cAll, b)) alias = true;
@@ -168,7 +190,7 @@ final class RevMatch {
         List<String> own = cBrand;
         if (alias) {
             if (STORE_BRAND.matcher(fold(p.brand)).find()) return false;
-            List<String> pAll = tokens(p.name, true);
+            List<String> pAll = new ArrayList<>(tokens(p.name, true));
             pAll.addAll(brand);
             if (own.isEmpty()) {
                 List<String> first = tokens(c.name, true);

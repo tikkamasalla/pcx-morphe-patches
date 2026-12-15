@@ -1,6 +1,6 @@
 # PC Express patches for Morphe
 
-Patches for the PC Express grocery app, for use with Morphe. The bundle has 11 patches that are on by default, plus one debug patch that is off by default.
+Patches for the PC Express grocery app, for use with Morphe. The bundle has 14 patches that are on by default, plus one debug patch that is off by default.
 
 ## Compatible app
 
@@ -14,6 +14,8 @@ Only this version is supported. The patches find their targets by shape in the a
 
 On by default:
 
+- Catalogue cache: product pages, searches, category pages and the home page seen in the last 5 minutes open from memory and refresh in the background. Cart, checkout, account and order requests are never cached.
+- Compile after install: on a rooted phone (the app needs root access in your root manager), the app asks Android once after each install or update to compile it ahead of time, so a sideloaded APK does not stay slow. Does nothing without root.
 - Dark mode: a dark theme that follows the system dark setting, for the older view screens and the Compose screens (search results, cart, Home sections, product pages), with a visible search field.
 - Dark product photos: in dark mode, product photos lose their white background and sit on the dark tile; other photos are dimmed on a rounded card. Also a deeper brand red for white-on-red buttons.
 - Disable trackers: stops AppsFlyer, Medallia, the Facebook SDK, Firebase Analytics, Firebase Performance and Google Mobile Ads from starting.
@@ -23,6 +25,7 @@ On by default:
 - Mod settings: adds a Mod settings screen to the side menu with a switch for each feature, and extra hides (Related Items, Bestsellers and Recently Viewed on product pages, disclaimers, the Browse and Deals tabs).
 - Outside reviews: adds star ratings to tiles that have none, a rating row on product pages, and a sheet with the histogram, star filter and review texts.
 - Remove barcode scanning from search: removes the barcode icon in the search bar and the "Scan Product Barcode" row under the empty search field.
+- Substitutions follow order switch: items you add follow your last "Allow substitutions for this order" choice, so the switch no longer turns itself back on.
 - Safe delivery tip: the tip screen keeps your chosen amount when the cart refreshes, remembers the last saved tip as the next preselection and warns if the server saved a different amount.
 - Zero sugar tag: adds " · Zero Sugar" or " · Diet" to titles of products that are zero sugar or diet but do not say so in their title.
 
@@ -69,7 +72,7 @@ Off by default:
 1. Open Morphe Manager and tap **Sources** in the bottom bar.
 2. Tap **+** and choose the **Remote** tab.
 3. Paste `github.com/tikkamasalla/pcx-morphe-patches` and tap **Add**.
-4. The source appears as "PC Express patches" with 12 patches (the 11 above and the debug one under Expert) and PC Express 26.9.11 (580) on the Apps screen.
+4. The source appears as "PC Express patches" with 15 patches (the 14 above and the debug one under Expert) and PC Express 26.9.11 (580) on the Apps screen.
 
 On a phone with Morphe Manager installed, open https://morphe.software/add-source?github=tikkamasalla/pcx-morphe-patches to add the source with one tap.
 
@@ -79,7 +82,7 @@ Patching on the phone works since 1.0.1: the Dark mode patch no longer uses `jav
 
 ## Reviews data
 
-The Outside reviews patch shows ratings and review texts from the public mirror at [tikkamasalla/ca-grocery-reviews](https://github.com/tikkamasalla/ca-grocery-reviews). A star index built from that mirror is bundled in the patch, so most tile ratings need no request. The review texts are fetched from the mirror when the sheet is opened and cached on the phone for 2 days; a file that holds fewer reviews than its count is fetched again after 1 hour. Ratings from other stores are looked up from their public pages by product text.
+The Outside reviews patch shows ratings and review texts from the public mirror at [tikkamasalla/ca-grocery-reviews](https://github.com/tikkamasalla/ca-grocery-reviews). A star index built from that mirror is bundled in the patch, so most tile ratings need no request. The review texts are fetched from the mirror when the sheet is opened and cached on the phone for 2 days; a file that holds fewer reviews than its count is fetched again after 1 hour. Ratings from other stores are looked up from their public pages by product text; their review texts load page by page as you scroll the sheet.
 
 ### How a product is matched to the index
 
@@ -91,6 +94,7 @@ The patches are plain Kotlin classes compiled against the patcher classes inside
 
 ## Changes
 
+- 1.1.0: faster Home and search (tile ratings no longer hold up the page), product pages and searches cached for a few minutes, the product page no longer waits for sponsored carousels, the substitutions switch keeps your choice, all Costco and Walmart reviews load as you scroll the review sheet, and rooted phones compile the app after install.
 - 1.0.2: the search field is a visible rounded field with a border in dark mode, on the search page and on the results page; the review sheet header shows the same rating and count as the product page row, and the note about ratings without a star breakdown is gone.
 - 1.0.1: the star index matcher takes index entries whose words are all in the product title (PC titles are longer than the community site's), so more products get a rating; entries of the same product are merged; the Dark mode patch needs no `javax.imageio` any more, so patching works inside Morphe Manager; review files that are still being extended are fetched again after an hour.
 - 1.0.0: first release.

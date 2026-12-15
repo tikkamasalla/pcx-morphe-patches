@@ -110,8 +110,40 @@ final class RevWalmart extends RevSource {
         h[2] = rv.optInt("ratingValueTwoCount");
         h[1] = rv.optInt("ratingValueOneCount");
         ArrayList<RevResult.Review> list = new ArrayList<>();
-        JSONArray arr = rv.optJSONArray("customerReviews");
-        for (int i = 0; arr != null && i < arr.length() && list.size() < 10; i++) {
+        int raw = cards(rv.optJSONArray("customerReviews"), list);
+        int total = rv.optInt("totalReviewCount", 0);
+        double avg = rv.optDouble("averageOverallRating", 0);
+        if (total > 0) r.count = total;
+        if (avg > 0) r.avg = avg;
+        r.hist = h;
+        r.reviews.clear();
+        r.reviews.addAll(list);
+        // the product page holds the first page of the reviews; the reviews pages (10 texts each) hold the rest
+        r.next = 2;
+        r.more = raw > 0 && raw < rv.optInt("reviewsWithTextCount", total);
+        r.detail = true;
+    }
+
+    /** The next reviews page (/en/reviews/product/<usItemId>?page=N, the product page's "See all reviews" link), asked while the sheet scrolls. */
+    @Override boolean page(RevResult.Src r) throws Exception {
+        if (!r.more || r.next < 2) return false;
+        String item = r.key.substring(r.key.lastIndexOf('/') + 1);
+        int q = item.indexOf('?');
+        if (q >= 0) item = item.substring(0, q);
+        JSONObject data = obj(nextData(RevNet.fetch(RevNet.WALMART, HOST + "/en/reviews/product/" + URLEncoder.encode(item, "UTF-8") + "?page=" + r.next, HTML, "UTF-8")),
+            "props", "pageProps", "initialData", "data");
+        JSONObject rv = data == null ? null : data.optJSONObject("reviews");
+        ArrayList<RevResult.Review> list = new ArrayList<>();
+        int raw = rv == null ? 0 : cards(rv.optJSONArray("customerReviews"), list);
+        r.more = raw > 0 && r.next * 10 < rv.optInt("reviewsWithTextCount", r.count) && r.next < 100;
+        r.next++;
+        r.reviews.addAll(list);
+        return true;
+    }
+
+    /** The review cards of a page into out; returns how many entries the page had (before dropping empty ones). */
+    private static int cards(JSONArray arr, List<RevResult.Review> out) {
+        for (int i = 0; arr != null && i < arr.length(); i++) {
             JSONObject j = arr.optJSONObject(i);
             if (j == null) continue;
             RevResult.Review x = new RevResult.Review();
@@ -126,15 +158,8 @@ final class RevWalmart extends RevSource {
                 if (bj != null && "verifiedPurchaser".equals(str(bj, "id"))) x.verified = true;
             }
             if (x.stars < 1 || x.stars > 5 || (x.title.isEmpty() && x.text.isEmpty())) continue;
-            list.add(x);
+            out.add(x);
         }
-        int total = rv.optInt("totalReviewCount", 0);
-        double avg = rv.optDouble("averageOverallRating", 0);
-        if (total > 0) r.count = total;
-        if (avg > 0) r.avg = avg;
-        r.hist = h;
-        r.reviews.clear();
-        r.reviews.addAll(list);
-        r.detail = true;
+        return arr == null ? 0 : arr.length();
     }
 }

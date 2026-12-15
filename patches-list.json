@@ -1,7 +1,61 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "patches": [
+    {
+      "name": "Catalogue cache",
+      "description": "Product pages, searches, category pages and the home page seen in the last 5 minutes open from memory (refreshed in the background after 30 seconds). Only these read-only catalogue requests are kept; cart, checkout, account and order requests never are.",
+      "default": true,
+      "category": null,
+      "dependencies": [],
+      "compatiblePackages": [
+        {
+          "packageName": "pc.express.grocery.pickup",
+          "name": "PC Express",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#FFFFFF",
+          "signatures": null,
+          "targets": [
+            {
+              "version": "26.9.11 (580)",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Compile after install",
+      "description": "Rooted phones only: once after each install or update, the app asks Android in the background to compile it ahead of time (a sideloaded APK otherwise runs interpreted and slower). Does nothing without su.",
+      "default": true,
+      "category": null,
+      "dependencies": [],
+      "compatiblePackages": [
+        {
+          "packageName": "pc.express.grocery.pickup",
+          "name": "PC Express",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#FFFFFF",
+          "signatures": null,
+          "targets": [
+            {
+              "version": "26.9.11 (580)",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
     {
       "name": "Dark mode",
       "description": "Dark theme that follows the system dark setting: Android's automatic dark mode for the older view screens, and colour changes for the Compose screens (search results, cart, Home sections, product pages).",
@@ -291,6 +345,33 @@
     {
       "name": "Safe delivery tip",
       "description": "The tip screen no longer resets your chosen amount when the cart refreshes, remembers the last tip you saved as the next preselection (nothing is sent until you tap Save), and warns if the server saved a different amount.",
+      "default": true,
+      "category": null,
+      "dependencies": [],
+      "compatiblePackages": [
+        {
+          "packageName": "pc.express.grocery.pickup",
+          "name": "PC Express",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#FFFFFF",
+          "signatures": null,
+          "targets": [
+            {
+              "version": "26.9.11 (580)",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Substitutions follow order switch",
+      "description": "Items added to the cart follow your last \"Allow substitutions for this order\" choice instead of the choice the store saved for that product (one extra update right after the add), so the switch no longer turns itself back on. Items already in the cart keep their own setting.",
       "default": true,
       "category": null,
       "dependencies": [],

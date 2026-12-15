@@ -187,3 +187,9 @@ internal object CartNextGenCardFingerprint : Fingerprint(
     definingClass = "Lcom/loblaw/cartcheckout/view/CartViewModel\$nextGenDataDeferred\$1;",
     name = "invokeSuspend",
 )
+
+/** flow { } body of GroceryPdpViewModel.initWith's fetchSduiSponsoredCarousels: SDUI slug request whose O(components) the product page's combineLatest waits for. */
+internal object PdpSponsoredCarouselsFlowFingerprint : Fingerprint(
+    definingClass = "Lcom/loblaw/pdp/viewmodels/GroceryPdpViewModel\$initWith\$fetchSduiSponsoredCarousels\$1\$1;",
+    name = "invokeSuspend",
+)

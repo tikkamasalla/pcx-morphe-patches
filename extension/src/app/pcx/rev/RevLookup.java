@@ -59,9 +59,13 @@ final class RevLookup {
      * sources are then marked missing, so a later lookup still asks them. Returns c itself when the index is not loaded, already answered
      * or has no match.
      */
-    static RevResult withIndex(RevResult c, RevMatch.Prod p) {
+    static boolean needsIndex(RevResult c) {
         // a cached result already holds the index's answer (a match, or "asked, no match": 'a' is not among its missing sources)
-        if (c != null && (c.src('a') != null || c.miss.indexOf('a') < 0)) return c;
+        return !(c != null && (c.src('a') != null || c.miss.indexOf('a') < 0));
+    }
+
+    static RevResult withIndex(RevResult c, RevMatch.Prod p) {
+        if (!needsIndex(c)) return c;
         RevSource a = RevSource.byId('a');
         if (a == null || !a.eligible(p) || !a.ready()) return c;
         RevIndex.Hit h = RevIndex.match(p);

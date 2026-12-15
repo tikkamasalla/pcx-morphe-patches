@@ -2,6 +2,8 @@ package app.pcx.rev;
 
 import android.util.Log;
 import java.lang.reflect.Constructor;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -21,6 +23,15 @@ final class RevTiles {
     static final ConcurrentHashMap<String, double[]> PC = new ConcurrentHashMap<>();
     private static final ThreadLocal<RevMatch.Prod> TILE = new ThreadLocal<>();
     private static Constructor<?> ctor;
+    /** What a tile was given (code -> outside result, or NONE), so scrolling back over tiles reads neither disk nor network; RevStore.put forgets the code. */
+    private static final RevResult NONE = new RevResult();
+    private static final Map<String, Object[]> SEEN = new LinkedHashMap<String, Object[]>(256, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Object[]> e) { return size() > 2000; }
+    };
+
+    static void forget(String code) {
+        synchronized (SEEN) { SEEN.remove(code); }
+    }
 
     static void key(String productId, String brand, String title, String size) {
         RevMatch.Prod p = new RevMatch.Prod();
@@ -50,12 +61,26 @@ final class RevTiles {
                 }
             }
             if (!PcxRev.on()) return r;
+            Object[] seen;
+            synchronized (SEEN) { seen = SEEN.get(p.code); }
+            if (seen != null) {
+                // a code that had nothing cached is still offered (a queue entry, no read); the prefetch's RevStore.put then forgets it here
+                if (seen[1] != null) RevPrefetch.offer(p, false);
+                return seen[0] == NONE ? r : build((RevResult) seen[0], r);
+            }
             RevIndex.ensure();
             RevResult c = RevStore.get(p.code);
-            RevPrefetch.offer(p, c != null && !RevLookup.refillable(c));
-            // the star index answers at once; the cache only adds the slower sources' numbers
-            c = RevLookup.withIndex(c, p);
-            if (RevLookup.usable(c)) {
+            boolean again = c == null || RevLookup.refillable(c);
+            RevPrefetch.offer(p, !again);
+            // the star index answers at once; the cache only adds the slower sources' numbers. Past this page's matching budget the match runs in
+            // the background (RevIndex.later), so a big page (Home: 121 tiles) is not held up by it
+            boolean later = RevIndex.ready() && RevLookup.needsIndex(c) && !RevIndex.tileNow(p);
+            if (later) RevIndex.later(p);
+            else c = RevLookup.withIndex(c, p);
+            boolean ok = RevLookup.usable(c);
+            // remembered only once the star index is loaded and has answered (until then its answer is still to come)
+            if (RevIndex.ready() && !later) synchronized (SEEN) { SEEN.put(p.code, new Object[] {ok ? c : NONE, again ? Boolean.TRUE : null}); }
+            if (ok) {
                 Log.d("PCXREV", "tilestars " + p.code + " " + c.avg + " (" + c.count + ")");
                 return build(c, r);
             }

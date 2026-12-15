@@ -40,6 +40,11 @@ abstract class RevSource {
 
     abstract void detail(RevResult.Src s) throws Exception;
 
+    /** Appends the next page of review texts to s.reviews (s.more says whether another is left). False when the source has no further page. */
+    boolean page(RevResult.Src s) throws Exception {
+        return false;
+    }
+
     /** Lookup order (all run in parallel): the two community sources first, Costco, Walmart last (it is only asked while its gate is open). */
     static final RevSource[] ALL = {new RevChick(), new RevGcr(), new RevCostco(), new RevWalmart()};
 

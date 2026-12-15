@@ -220,8 +220,17 @@ public final class PcxDarkTheme {
         return (c & 0xFF000000) | (y >= 0x80 ? 0xB8B8B8 : 0x3C3C3C);
     }
 
+    private static final int TAG_TEXT = 0x7f0b0000 | 0x7ca3;
+
     private static void fixText(TextView tv) {
-        ColorStateList cs = tv.getTextColors();
+        ColorStateList cs = tv.getTextColors(), hint0 = tv.getHintTextColors();
+        Object[] seen = (Object[]) tv.getTag(TAG_TEXT);
+        if (seen != null && seen[0] == cs && seen[1] == hint0) return;   // the same colour lists were checked (and fixed) before
+        fixColors(tv, cs);
+        tv.setTag(TAG_TEXT, new Object[] {tv.getTextColors(), tv.getHintTextColors()});
+    }
+
+    private static void fixColors(TextView tv, ColorStateList cs) {
         if (cs != null) {
             int def = cs.getDefaultColor();
             boolean changed = lift(def, cs.isStateful()) != def;
@@ -346,15 +355,52 @@ public final class PcxDarkTheme {
         return y > parentLum + 3 || y < parentLum - 3 ? Math.min(parentLevel + 1, 2) : parentLevel;
     }
 
-    private static void polish(View v, int depth, int level, int lum) {
+    private static final int TAG_KIDS = 0x7f0b0000 | 0x7ca4;
+    private static final java.util.HashMap<Class<?>, Boolean> RECYCLING = new java.util.HashMap<>();
+
+    /** Lists and pagers rebind their rows in place (same children, new colours from the adapter): their rows are always looked at again. */
+    private static boolean recycling(ViewGroup g) {
+        Class<?> k = g.getClass();
+        Boolean b = RECYCLING.get(k);
+        if (b == null) {
+            b = g instanceof android.widget.AdapterView;
+            for (Class<?> c = k; !b && c != null && c != Object.class; c = c.getSuperclass()) {
+                String n = c.getName();
+                b = n.equals("androidx.recyclerview.widget.RecyclerView") || n.equals("androidx.viewpager.widget.ViewPager");
+            }
+            RECYCLING.put(k, b);
+        }
+        return b;
+    }
+
+    /** Children of g as they are now: count, identity and visibility of each (cheap; no colours read). */
+    private static int kids(ViewGroup g) {
+        int n = g.getChildCount(), h = n;
+        for (int i = 0; i < n; i++) {
+            View c = g.getChildAt(i);
+            h = h * 31 + System.identityHashCode(c) * 3 + c.getVisibility();
+        }
+        return h;
+    }
+
+    /**
+     * full: fix v itself (it is new, or its parent's children changed since the last pass, or this is a full pass). Otherwise only the surface
+     * level is read from the tag and the walk goes on to find groups whose children changed; a group whose children are the same as at the
+     * last pass is not fixed again below it unless it is a list (rows are rebound in place) or a deeper group changed.
+     */
+    private static void polish(View v, int depth, int level, int lum, boolean full) {
         if (depth > 60 || v.getVisibility() == View.GONE) return;   // invisible (not gone) views are laid out: a drawer panel is polished before it slides in
-        if (v instanceof ImageButton) fixDeals(v);
-        if (isChip(v)) fixHeader(v);
-        if (v instanceof TextView && !fixNavLabel(v)) fixText((TextView) v);
         int[] mine = null;
-        try {
-            mine = surface(v, level, lum);
-        } catch (Throwable ignored) {
+        if (full) {
+            if (v instanceof ImageButton) fixDeals(v);
+            if (isChip(v)) fixHeader(v);
+            if (v instanceof TextView && !fixNavLabel(v)) fixText((TextView) v);
+            try {
+                mine = surface(v, level, lum);
+            } catch (Throwable ignored) {
+            }
+        } else {
+            mine = (int[]) v.getTag(TAG_SURFACE);
         }
         if (mine != null) {
             level = mine[0];
@@ -362,11 +408,15 @@ public final class PcxDarkTheme {
         }
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
+            int sig = kids(g);
+            Object was = g.getTag(TAG_KIDS);
+            boolean kidsFull = full || recycling(g) || !(was instanceof Integer) || (Integer) was != sig;
+            g.setTag(TAG_KIDS, sig);
             // a drawer panel slides over the page: its surface is one step above the page behind it, whatever surface the content view sets
             boolean drawers = g.getClass().getName().equals("androidx.drawerlayout.widget.DrawerLayout");
             for (int i = 0, n = g.getChildCount(); i < n; i++) {
-                if (drawers && i > 0) polish(g.getChildAt(i), depth + 1, 0, 0);
-                else polish(g.getChildAt(i), depth + 1, level, lum);
+                if (drawers && i > 0) polish(g.getChildAt(i), depth + 1, 0, 0, kidsFull);
+                else polish(g.getChildAt(i), depth + 1, level, lum, kidsFull);
             }
         }
     }
@@ -434,14 +484,18 @@ public final class PcxDarkTheme {
             try {
                 final View decor = a.getWindow().getDecorView();
                 if (decor.getTag(TAG_POLISH) != null) return;
+                final long[] lastFull = {0};
                 final Runnable run = new Runnable() {
                     @Override
                     public void run() {
                         decor.setTag(TAG_POLISH, Boolean.TRUE);
-                        if (night()) polish(decor, 0, -1, 0);
+                        lastFull[0] = android.os.SystemClock.uptimeMillis();
+                        if (night()) polish(decor, 0, -1, 0, true);
                     }
                 };
                 decor.setTag(TAG_POLISH, Boolean.TRUE);
+                // one pass per root at a time: layouts that come while a pass is pending fold into it. Passes only fix the views whose parent's
+                // children changed (new rows, pages, dialogs); a full pass (every view, also colours the app set again on views it kept) runs at most once a second
                 decor.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
                     private boolean pending;
                     @Override
@@ -453,7 +507,10 @@ public final class PcxDarkTheme {
                             public void run() {
                                 pending = false;
                                 try {
-                                    if (night()) polish(decor, 0, -1, 0);
+                                    long now = android.os.SystemClock.uptimeMillis();
+                                    boolean full = now - lastFull[0] >= 1000;
+                                    if (full) lastFull[0] = now;
+                                    if (night()) polish(decor, 0, -1, 0, full);
                                 } catch (Throwable ignored) {
                                 }
                             }

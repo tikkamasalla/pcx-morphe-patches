@@ -162,15 +162,82 @@ final class RevIndex {
     static Hit match(RevMatch.Prod p) {
         RevIndex x = inst;
         if (x == null || p == null || p.brand.trim().isEmpty()) return null;
-        String key = p.code + "|" + p.variant + "|" + p.brand + "|" + p.name;
+        String key = key(p);
         Object m = MEMO.get(key);
         if (m != null) return m == MISS ? null : (Hit) m;
         long t0 = SystemClock.elapsedRealtime();
         Hit h = x.find(p);
-        Log.d(TAG, "index " + p.code + " [" + p.brand + " | " + p.name + "] -> " + (h == null ? "none" : String.join(" + ", h.names) + " " + h.avg + " (" + h.count + ") " + keyOf(h)) + " in " + (SystemClock.elapsedRealtime() - t0) + " ms");
+        long t1 = SystemClock.elapsedRealtime();
+        long[] s = SPENT.get();
+        s[0] += t1 - t0;
+        s[1] = t1;
+        Log.d(TAG, "index " + p.code + " [" + p.brand + " | " + p.name + "] -> " + (h == null ? "none" : String.join(" + ", h.names) + " " + h.avg + " (" + h.count + ") " + keyOf(h)) + " in " + (t1 - t0) + " ms");
         if (MEMO.size() > 3000) MEMO.clear();
         MEMO.put(key, h == null ? MISS : h);
         return h;
+    }
+
+    private static String key(RevMatch.Prod p) {
+        return p.code + "|" + p.variant + "|" + p.brand + "|" + p.name;
+    }
+
+    // ---- tile budget: tiles are built while the app parses a page response, on that response's thread (test30: 121 Home tiles held the Home
+    // page 13 s). Per thread, matching may take TILE_BUDGET_MS per page (a page = lookups without a 1 s pause); later tiles are matched on a
+    // background thread instead, and get their stars the next time they are built (the answer is memoised). ----
+    static final long TILE_BUDGET_MS = 250;
+    /** Per thread: {ms spent matching in this page, time of the last tile lookup}. */
+    private static final ThreadLocal<long[]> SPENT = new ThreadLocal<long[]>() {
+        @Override protected long[] initialValue() { return new long[2]; }
+    };
+    private static final java.util.concurrent.LinkedBlockingQueue<RevMatch.Prod> LATER = new java.util.concurrent.LinkedBlockingQueue<>(500);
+    private static final java.util.Set<String> QUEUED = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+    private static volatile boolean laterStarted;
+
+    /** True when this tile may be matched now: its answer is memoised, or this thread's page has budget left. */
+    static boolean tileNow(RevMatch.Prod p) {
+        if (MEMO.containsKey(key(p))) return true;
+        long[] s = SPENT.get();
+        long now = SystemClock.elapsedRealtime();
+        if (now - s[1] > 1000) s[0] = 0;
+        s[1] = now;
+        return s[0] < TILE_BUDGET_MS;
+    }
+
+    /** Matches p on the background thread (once per product while queued); the answer lands in MEMO. */
+    static void later(RevMatch.Prod p) {
+        final String k = key(p);
+        if (!QUEUED.add(k)) return;
+        if (!LATER.offer(p)) {
+            QUEUED.remove(k);
+            return;
+        }
+        if (laterStarted) return;
+        synchronized (RevIndex.class) {
+            if (laterStarted) return;
+            laterStarted = true;
+        }
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                while (true) {
+                    RevMatch.Prod q;
+                    try {
+                        q = LATER.take();
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    try {
+                        match(q);
+                    } catch (Throwable e) {
+                        Log.w(TAG, "index later: " + e);
+                    } finally {
+                        QUEUED.remove(key(q));
+                    }
+                }
+            }
+        }, "pcx-rev-match");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
     }
 
     private static boolean has(List<String> hay, String t) {

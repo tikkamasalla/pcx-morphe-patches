@@ -34,6 +34,9 @@ final class RevResult {
         long failedAt;
         /** When the detail (review file) was fetched; a GitHub review file ('a') older than DETAIL_TTL is fetched again when the sheet opens. */
         long detailTs;
+        /** Paged sources (Costco, Walmart): where the next page of texts starts (offset or page number), and whether there is one. */
+        int next;
+        volatile boolean more;
 
         /** A GitHub review file is fetched again when it is older than DETAIL_TTL, or older than REFETCH_MS and holds fewer reviews than the count (the crawl is still adding to it). */
         boolean stale() {
@@ -79,15 +82,25 @@ final class RevResult {
         return null;
     }
 
-    /** True when some source still has to fetch its histogram and reviews (done when the sheet opens). A source whose fetch just failed is not waited for (the sheet shows what it has; the next open tries again). */
+    /** Set while PcxRev.details fetches and merges (the sources can already say detail before merge() has run). */
+    volatile boolean filling;
+
+    /** True when some source still has to fetch its histogram and reviews (prefetched when the product page shows the row). A source whose fetch just failed is not waited for (the sheet shows what it has; the next open tries again). */
     boolean needsDetail() {
+        if (filling) return true;
         long now = System.currentTimeMillis();
         for (Src s : srcs) if ((!s.detail || s.stale()) && now - s.failedAt > 60000) return true;
         return false;
     }
 
-    /** Recomputes the merged numbers and the review list from the sources. */
-    void merge() {
+    /** True when a source has more review texts than it fetched so far (the sheet pages them in as it scrolls). */
+    boolean hasMore() {
+        for (Src s : srcs) if (s.detail && s.more) return true;
+        return false;
+    }
+
+    /** Recomputes the merged numbers and the review list from the sources (locked: the open sheet copies the list while a page merges). */
+    synchronized void merge() {
         double sum = 0;
         int n = 0;
         int[] h = new int[6];
@@ -144,7 +157,7 @@ final class RevResult {
         o.put("v", 3).put("ts", ts).put("tr", tried).put("code", code).put("none", none).put("pv", pv).put("miss", miss);
         JSONArray sa = new JSONArray();
         for (Src s : srcs) {
-            JSONObject j = new JSONObject().put("id", String.valueOf(s.id)).put("k", s.key).put("a", s.avg).put("n", s.count).put("d", s.detail).put("dt", s.detailTs);
+            JSONObject j = new JSONObject().put("id", String.valueOf(s.id)).put("k", s.key).put("a", s.avg).put("n", s.count).put("d", s.detail).put("dt", s.detailTs).put("nx", s.next).put("mo", s.more);
             JSONArray h = new JSONArray();
             for (int i = 1; i <= 5; i++) h.put(s.hist[i]);
             j.put("h", h);
@@ -177,6 +190,10 @@ final class RevResult {
             s.count = j.optInt("n");
             s.detail = j.optBoolean("d");
             s.detailTs = j.optLong("dt", 0);
+            s.next = j.optInt("nx", 0);
+            s.more = j.optBoolean("mo", false);
+            // a Costco or Walmart entry saved before paging holds the first page only: its texts are read again (with paging) when the sheet opens
+            if ((s.id == 'c' || s.id == 'w') && !j.has("nx")) s.detail = false;
             JSONArray h = j.optJSONArray("h");
             for (int i = 1; i <= 5 && h != null; i++) s.hist[i] = h.optInt(i - 1);
             JSONArray rv = j.optJSONArray("rv");
