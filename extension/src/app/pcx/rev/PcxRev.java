@@ -126,6 +126,7 @@ public final class PcxRev {
             Log.d(TAG, "pdp " + code + (c != null ? " cache=hit" + (c.none ? " none" : " rated " + c.avg + " (" + c.count + ")") + (c.miss.isEmpty() ? "" : " miss=" + c.miss) : " cache=miss")
                 + (pcr != null ? " pc=" + pcr[0] + " (" + (int) pcr[1] + ")" : ""));
             RevIndex.ensure();
+            RevPc.ensure();
             curProd = p;
             RevResult ov = RevLookup.withIndex(c, p);
             curResult = RevLookup.usable(ov) ? ov : null;
@@ -265,9 +266,10 @@ public final class PcxRev {
         }
     }
 
-    /** The star index has just been loaded: the page that is open (its lookup began before) gets the index's numbers now. */
+    /** A star index has just been loaded (the pc index, or the ChickAdvisor one): the page that is open (its lookup began before) gets the numbers now. */
     static void indexReady() {
         try {
+            RevTiles.forgetAll();   // tiles built before the index loaded resolve again now (exact-code first)
             RevMatch.Prod p = curProd;
             if (p == null || p.code == null || !p.code.equals(curCode) || !on()) return;
             RevResult ov = RevLookup.withIndex(RevStore.get(p.code), p);

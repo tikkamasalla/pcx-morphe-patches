@@ -543,7 +543,11 @@ final class RevSheet {
 
         private void track(MotionEvent e) {
             if (vt == null) vt = VelocityTracker.obtain();
-            vt.addMovement(e);
+            // the sheet is translated under the finger, so local Y barely changes: track screen (raw) coordinates
+            MotionEvent c = MotionEvent.obtain(e);
+            c.setLocation(e.getRawX(), e.getRawY());
+            vt.addMovement(c);
+            c.recycle();
         }
 
         private void end() {
@@ -598,7 +602,7 @@ final class RevSheet {
                 case MotionEvent.ACTION_CANCEL: {
                     float v = 0;
                     if (vt != null) {
-                        vt.addMovement(e);
+                        track(e);
                         vt.computeCurrentVelocity(1000);
                         v = vt.getYVelocity();
                     }

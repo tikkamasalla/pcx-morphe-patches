@@ -33,6 +33,11 @@ final class RevTiles {
         synchronized (SEEN) { SEEN.remove(code); }
     }
 
+    /** Drops every memoised tile answer (an index finished loading: tiles built before it resolve again now, exact-code first). */
+    static void forgetAll() {
+        synchronized (SEEN) { SEEN.clear(); }
+    }
+
     static void key(String productId, String brand, String title, String size) {
         RevMatch.Prod p = new RevMatch.Prod();
         // the app's loading placeholders (ids xyz1, xyz2 ... with a made-up title) are not products
@@ -69,17 +74,20 @@ final class RevTiles {
                 return seen[0] == NONE ? r : build((RevResult) seen[0], r);
             }
             RevIndex.ensure();
+            RevPc.ensure();
             RevResult c = RevStore.get(p.code);
             boolean again = c == null || RevLookup.refillable(c);
             RevPrefetch.offer(p, !again);
+            // the exact-code answer is a hash lookup (no budget): applied before the name match is deferred to the background
+            c = RevLookup.withPc(c, p);
             // the star index answers at once; the cache only adds the slower sources' numbers. Past this page's matching budget the match runs in
             // the background (RevIndex.later), so a big page (Home: 121 tiles) is not held up by it
             boolean later = RevIndex.ready() && RevLookup.needsIndex(c) && !RevIndex.tileNow(p);
             if (later) RevIndex.later(p);
             else c = RevLookup.withIndex(c, p);
             boolean ok = RevLookup.usable(c);
-            // remembered only once the star index is loaded and has answered (until then its answer is still to come)
-            if (RevIndex.ready() && !later) synchronized (SEEN) { SEEN.put(p.code, new Object[] {ok ? c : NONE, again ? Boolean.TRUE : null}); }
+            // remembered only once a star index has answered (until then its answer is still to come)
+            if ((RevIndex.ready() || RevPc.loaded()) && !later) synchronized (SEEN) { SEEN.put(p.code, new Object[] {ok ? c : NONE, again ? Boolean.TRUE : null}); }
             if (ok) {
                 Log.d("PCXREV", "tilestars " + p.code + " " + c.avg + " (" + c.count + ")");
                 return build(c, r);

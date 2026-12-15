@@ -54,9 +54,42 @@ final class RevLookup {
     }
 
     /**
+     * The cached result with the exact-code mirror's answer added when the pc index lists the product (no request, no save): the index answers at
+     * once, so tile stars and the product-page row show it without the lookup of the slower sources. c may be null (nothing cached). Returns c
+     * itself when the index is not loaded or lists no file for the code. A result that already holds the pc answer is returned as is.
+     */
+    static RevResult withPc(RevResult c, RevMatch.Prod p) {
+        if (p == null || p.code == null) return c;
+        if (c != null && c.src('p') != null) return c;
+        double[] pc = RevPc.stars(p.code);
+        if (pc == null || pc[1] < 1) return c;
+        RevResult r = new RevResult();
+        r.code = p.code;
+        r.ts = c != null ? c.ts : System.currentTimeMillis();
+        r.tried = c != null ? c.tried : 0;
+        r.pv = p.variant;
+        // the pc file already holds the Loblaw and ChickAdvisor reviews: the name-matched source is not asked for this product
+        StringBuilder miss = new StringBuilder(c != null ? c.miss.replace("p", "").replace("a", "") : "");
+        if (c == null) for (RevSource o : RevSource.ALL) if (o.id != 'p' && o.id != 'a' && o.eligible(p)) miss.append(o.id);
+        r.miss = miss.toString();
+        // the pc file already holds the ChickAdvisor reviews: a cached name-matched source would be counted twice
+        if (c != null) for (RevResult.Src o : c.srcs) if (o.id != 'a') r.srcs.add(o);
+        RevResult.Src s = new RevResult.Src();
+        s.id = 'p';
+        s.key = p.code;
+        s.avg = pc[0];
+        s.count = (int) pc[1];
+        r.srcs.add(s);
+        r.none = false;
+        r.merge();
+        return r;
+    }
+
+    /**
      * The cached result with the star index's answer added when the cache does not have one yet (not saved, no request): the index answers at once, so
      * tile stars and the product-page row do not wait for the lookup of the slower sources. c may be null (nothing cached): the other eligible
-     * sources are then marked missing, so a later lookup still asks them. Returns c itself when the index is not loaded, already answered
+     * sources are then marked missing, so a later lookup still asks them. The exact-code mirror (withPc above) answers first; only when it has no
+     * file for the product does the ChickAdvisor name match answer. Returns c itself when no index is loaded, already answered
      * or has no match.
      */
     static boolean needsIndex(RevResult c) {
@@ -65,6 +98,9 @@ final class RevLookup {
     }
 
     static RevResult withIndex(RevResult c, RevMatch.Prod p) {
+        c = withPc(c, p);
+        // the exact-code file already contains the Loblaw and ChickAdvisor reviews: no name-matched source is added for this product
+        if (c != null && c.src('p') != null) return c;
         if (!needsIndex(c)) return c;
         RevSource a = RevSource.byId('a');
         if (a == null || !a.eligible(p) || !a.ready()) return c;
@@ -143,6 +179,16 @@ final class RevLookup {
             } catch (InterruptedException e) {
                 miss.append(s.id);
             }
+        }
+        // the exact-code file already contains the Loblaw and ChickAdvisor reviews: the name-matched source is not kept for this product
+        boolean pc = false;
+        for (RevResult.Src s : srcs) if (s.id == 'p' && s.count > 0) pc = true;
+        if (pc) {
+            java.util.Iterator<RevResult.Src> it = srcs.iterator();
+            while (it.hasNext()) if (it.next().id == 'a') it.remove();
+            String m = miss.toString().replace("a", "");
+            miss.setLength(0);
+            miss.append(m);
         }
         RevResult r = new RevResult();
         r.code = p.code;

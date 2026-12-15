@@ -94,6 +94,7 @@ The patches are plain Kotlin classes compiled against the patcher classes inside
 
 ## Changes
 
+- 1.2.0: reviews now come from one file per product matched by the exact product code, combining Loblaw, Shoppers Drug Mart, London Drugs, CVS, Target and ChickAdvisor reviews; French reviews are shown in English; swiping down on the review sheet closes it with a quick flick; star counts no longer count ChickAdvisor twice.
 - 1.1.0: faster Home and search (tile ratings no longer hold up the page), product pages and searches cached for a few minutes, the product page no longer waits for sponsored carousels, the substitutions switch keeps your choice, all Costco and Walmart reviews load as you scroll the review sheet, and rooted phones compile the app after install.
 - 1.0.2: the search field is a visible rounded field with a border in dark mode, on the search page and on the results page; the review sheet header shows the same rating and count as the product page row, and the note about ratings without a star breakdown is gone.
 - 1.0.1: the star index matcher takes index entries whose words are all in the product title (PC titles are longer than the community site's), so more products get a rating; entries of the same product are merged; the Dark mode patch needs no `javax.imageio` any more, so patching works inside Morphe Manager; review files that are still being extended are fetched again after an hour.

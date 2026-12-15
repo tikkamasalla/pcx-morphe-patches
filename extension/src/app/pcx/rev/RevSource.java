@@ -45,8 +45,8 @@ abstract class RevSource {
         return false;
     }
 
-    /** Lookup order (all run in parallel): the two community sources first, Costco, Walmart last (it is only asked while its gate is open). */
-    static final RevSource[] ALL = {new RevChick(), new RevGcr(), new RevCostco(), new RevWalmart()};
+    /** Lookup order (all run in parallel): the exact-code mirror first, the two community sources, Costco, Walmart last (it is only asked while its gate is open). */
+    static final RevSource[] ALL = {new RevPc(), new RevChick(), new RevGcr(), new RevCostco(), new RevWalmart()};
 
     static RevSource byId(char id) {
         for (RevSource s : ALL) if (s.id == id) return s;
